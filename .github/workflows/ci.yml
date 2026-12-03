@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Guard against committed secrets and data files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.db$|\.sqlite3?$|(^|/)logs/'; then
+            echo "Secrets or data files are tracked by git" >&2; exit 1; fi
+          if git grep -nE '[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}' -- . ':!tests/*'; then
+            echo "Token-shaped string found in tracked files" >&2; exit 1; fi

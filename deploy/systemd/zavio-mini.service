@@ -1,0 +1,60 @@
+[Unit]
+Description=ZAVIO Mini personal AI operations assistant
+Documentation=https://github.com/Zavmedia/ZAVIO-MINI
+After=network-online.target time-sync.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=zavio
+Group=zavio
+WorkingDirectory=/opt/zavio-mini
+EnvironmentFile=/etc/zavio-mini/zavio-mini.env
+Environment=DATABASE_URL=/var/lib/zavio-mini/zavio-mini.db
+Environment=BACKUP_DIR=/var/lib/zavio-mini/backups
+ExecStart=/usr/bin/node /opt/zavio-mini/dist/main.js
+
+# Crash recovery. The execution gate (in SQLite) — not systemd — decides whether
+# work resumes: a crash restarts in paused mode; a kill survives every restart.
+Restart=on-failure
+RestartSec=5
+# Exit 78 = invalid configuration: don't loop, wait for the operator.
+RestartPreventExitStatus=78
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Resource limits — keep it lightweight
+MemoryMax=512M
+TasksMax=128
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+ReadWritePaths=/var/lib/zavio-mini
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=zavio-mini
+
+[Install]
+WantedBy=multi-user.target

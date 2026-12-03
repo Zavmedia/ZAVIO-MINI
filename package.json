@@ -1,0 +1,41 @@
+{
+  "name": "zavio-mini",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZAVIO Mini — lightweight 24/7 personal AI operations assistant controlled from Telegram and Discord",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate": "node dist/cli/migrate.js",
+    "backup": "node dist/cli/backup.js",
+    "migrate:dev": "tsx src/cli/migrate.ts",
+    "backup:dev": "tsx src/cli/backup.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.8",
+    "kysely": "^0.29.9",
+    "luxon": "^3.7.2",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^22.20.7",
+    "pino-pretty": "^13.2.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}

@@ -30,9 +30,9 @@ ask the owner for a copy if you need the full text). Architecture and decisions:
 ## Commands
 
 ```bash
-npm ci
+npm ci               # Windows without Visual Studio: npm ci --ignore-scripts
 npm run dev          # loads .env automatically
-npm test             # vitest, ~110 tests, must stay green
+npm test             # vitest, ~126 tests, must stay green
 npm run typecheck
 npm run build && npm start
 ```
@@ -51,6 +51,7 @@ npm run build && npm start
 | `src/notify/notifier.ts` | owner notifications, Telegram ⇄ Discord fallback |
 | `src/bot/router.ts` | platform-neutral command router; `nl.ts` rule-based intents; confirmations for kill/recover |
 | `src/reminders/` | chrono-node parser, recurrence engine, ReminderService (job kind `reminder.fire`) |
+| `src/tasks/` | TaskService (projects, tasks, deps, progress, due alerts `task.due`), ReportService (`report.send`), parser, chat commands |
 | `src/integrations/telegram|discord/` | grammY (private chats only) and discord.js (slash, DMs, mentions) adapters |
 | `tests/helpers.ts` | `testApp()` = full app with FakeClock + fake channels; `say()`, `tap()`, `advance()` |
 
@@ -63,10 +64,9 @@ Chat replies never show stack traces (`errorReply` in the router).
 
 | Milestone | State |
 |---|---|
-| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders | Done, 109 tests, not yet live-tested |
+| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders, M4 projects/tasks/reports | Done, 126 tests, not yet live-tested |
 | M3.5 Oracle VPS go-live | Needs the owner's VPS + rotated tokens (`scripts/install-linux.sh`, `docs/DEPLOYMENT.md`) |
-| **M4 projects, tasks, reports** | **Next — start here** |
-| M5 automation engine + approvals (no AI) | Planned |
+| **M5 automation engine + approvals (no AI)** | **Next — start here** |
 | M6 ZAV business (leads, follow-ups, manual ledger) | Planned |
 | M7 dev assistant (approved repos, allowlisted test/build, monitors) | Planned |
 | M8 hardening (encrypted backups to OCI, independent watchdog, Windows) | Planned |
@@ -75,7 +75,7 @@ Chat replies never show stack traces (`errorReply` in the router).
 
 GitHub `Zavmedia/ZAVIO-MINI` was empty when the work started; push the existing commits from here.
 
-## M4 scope (agreed)
+## M4 scope (agreed, built)
 
 - Migration `0003_projects`: `projects`, `tasks` (with `parent_id` for subtasks and a
   `kind` of task|milestone), `task_dependencies`, `project_notes` (note|decision|activity).

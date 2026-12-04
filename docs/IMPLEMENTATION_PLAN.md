@@ -9,11 +9,15 @@ known issues, next milestone. Status is updated here as milestones land.
 | 1 | Core service: config, SQLite + migrations, logging, audit, health, ExecutionGate, backup, CI | 0 | ✅ Done |
 | 2 | Telegram + Discord control: allowlists, rate limits, `/start /help /status /health /pause /resume /kill /restart /recover` | 1 | ✅ Built & tested offline — live test needs your tokens |
 | 3 | PA & reminders: persistent scheduler, NL + recurring reminders, quiet hours, `/remind /reminders /today`, snooze/complete/cancel | 2 | ✅ Done (lead-time alerts move to M4 deadlines) |
-| 4 | ⏳ Next — Projects & tasks: projects, milestones, tasks, subtasks, dependencies, progress formula, `/projects /tasks /task next`, daily/weekly reports | 3 | Planned |
-| 5 | AI core & memory: Gemini adapter, context loading, structured tool calls, memory categories, usage budget | 4 | Planned — needs Gemini key |
-| 6 | Automation & approvals: workflow definitions/runs, approval queue bound to payload hash, `/automation /approvals /approve /reject`, starter workflows | 5 | Planned |
-| 7 | Business & development: ZAV leads/follow-ups/manual ledger, read-only repo inspection, allowlisted test/build, health checks | 6 | Planned |
-| 8 | VPS production: install scripts, systemd, logrotate, encrypted backups + restore test, crash/reboot tests, Windows guide | 1 (scripts), 7 (go-live) | Partially started in M1 |
+| 4 | Projects & tasks: projects, milestones, tasks, subtasks, dependencies, progress formula, `/projects /tasks /task next`, due alerts, morning/evening/weekly reports | 3 | ✅ Done |
+| 5 | ⏳ Next — Automation & approvals (no AI): workflow definitions/runs, approval queue bound to payload hash, `/automation /approvals /approve /reject` | 4 | Planned |
+| 6 | ZAV business: leads, follow-ups, manual ledger | 5 | Planned |
+| 7 | Dev assistant: approved repos, read-only inspection, allowlisted test/build, monitors | 6 | Planned |
+| 8 | Hardening: encrypted backups to OCI + restore test, independent watchdog, Windows guide | 1 (scripts) | Partially started in M1 |
+| 9 | Optional AI layer & memory: Gemini adapter, structured tool calls, usage budget | 8 | Planned last — needs Gemini key |
+| 10 | Live acceptance on the VPS + runbook | all | Planned |
+
+Numbering follows `CLAUDE.md` (agreed 2026-12-04): AI moved to the end so nothing depends on it.
 
 Deployment is pulled forward: a VPS can run the service from Milestone 2 onward, so the bot is
 reachable from the phone early and later milestones are deployed incrementally.
@@ -32,7 +36,7 @@ reachable from the phone early and later milestones are deployed incrementally.
 ## Cross-cutting rule: no AI on critical paths
 
 Control, scheduling, reminders, notifications, approvals and automations run on deterministic
-code. AI (Milestone 5) is an optional enhancer only. Enforced by `tests/ai-independence.test.ts`.
+code. AI (Milestone 9) is an optional enhancer only. Enforced by `tests/ai-independence.test.ts`.
 
 ## Milestone 2 — exit criteria
 
@@ -53,8 +57,15 @@ code. AI (Milestone 5) is an optional enhancer only. Enforced by `tests/ai-indep
 - [x] Delivery retries with backoff; permanent failures flagged in `/reminders` and `/today`.
 - [x] Missed reminders (killed/offline) delivered late with a label, never dropped.
 
-## Progress formula (Milestone 4, documented in advance)
+## Milestone 4 — exit criteria
 
-Project progress = Σ(weight of completed tasks) / Σ(weight of non-cancelled tasks), where weight =
-task estimate in hours if set, otherwise 1. Subtasks roll into their parent. Cancelled tasks are
-excluded. Projects never share task lists.
+- [x] Migration `0003_projects`: projects, tasks (subtasks via `parent_id`, kind task|milestone), dependencies, notes.
+- [x] Starter projects seeded once; projects never share task lists.
+- [x] `/task add` one-liner parser (project, due, priority, estimate, parent, milestone); no project → inbox.
+- [x] Next eligible task: open, not blocked/in review, dependencies completed, no open subtasks; priority → due → id.
+- [x] Dependency loops and self-dependencies rejected; parents can't complete with open subtasks.
+- [x] Progress = Σ estimate h of completed leaf tasks ÷ Σ non-cancelled leaf tasks (1 h default, milestones excluded).
+- [x] Due alerts at due − 60 min and at due, with Done / Tomorrow / Cancel; reschedule/complete cancels stale alerts.
+- [x] Morning/evening/weekly reports on the `reminder_delivery` category (deliver while paused, stop on kill); >2 h late → skipped; no duplicates across restarts.
+- [x] `/today` includes tasks; rule-based NL intents for tasks.
+- [ ] Live check on Telegram/Discord (needs rotated tokens).

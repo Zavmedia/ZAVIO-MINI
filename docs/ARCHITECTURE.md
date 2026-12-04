@@ -81,7 +81,7 @@ How this is enforced:
 | Notifications with Telegram ⇄ Discord fallback | `src/notify/notifier.ts` | **No** |
 | Automations & approvals (Milestone 6) | typed workflow steps + tool registry | **No** — AI steps are optional, each with a deterministic fallback |
 | Reports (Milestone 4) | templates over real DB data | **No** — AI may add a summary paragraph when available |
-| Unrecognised free text, drafting, planning from a brief | AI (Milestone 5) | Yes — optional; when AI is down the owner gets a rule-based hint |
+| Unrecognised free text, drafting, planning from a brief | AI (Milestone 9) | Yes — optional; when AI is down the owner gets a rule-based hint |
 
 Rules:
 1. **Only `src/ai/` may import an AI SDK.** `tests/ai-independence.test.ts` fails the build if any

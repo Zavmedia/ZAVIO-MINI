@@ -189,6 +189,21 @@ export function parseReminder(input: string, now: Date, tz: string): ParseResult
   };
 }
 
+/**
+ * Parse a standalone date/time ("friday 5pm", "tomorrow", "dec 10") in `tz`, forward in time.
+ * No time given → `defaultTime` (HH:MM). Returns null when nothing date-like is found.
+ */
+export function parseDateTime(text: string, now: Date, tz: string, defaultTime = '18:00'): Date | null {
+  const r = chrono.parse(text, { instant: now, timezone: tzOffsetMinutes(now, tz) }, { forwardDate: true })[0];
+  if (!r) return null;
+  let at = DateTime.fromJSDate(r.start.date(), { zone: tz });
+  if (!r.start.isCertain('hour')) {
+    const [h, m] = defaultTime.split(':').map(Number);
+    at = at.set({ hour: h ?? 0, minute: m ?? 0, second: 0, millisecond: 0 });
+  }
+  return at.toJSDate();
+}
+
 /** "30m", "2h", "1d", "90" (minutes) → minutes. */
 export function parseDurationMinutes(s: string | undefined): number | undefined {
   if (!s) return undefined;

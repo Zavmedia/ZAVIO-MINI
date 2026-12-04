@@ -18,6 +18,8 @@ import { Notifier } from './notify/notifier.js';
 import { JobQueue } from './scheduler/worker.js';
 import { ReminderService, REMINDER_JOB } from './reminders/service.js';
 import { CommandRouter } from './bot/router.js';
+import { TaskService, TASK_DUE_JOB } from './tasks/service.js';
+import { ReportService, REPORT_JOB } from './tasks/reports.js';
 import { TelegramChannel } from './integrations/telegram/telegram.js';
 import { DiscordChannel } from './integrations/discord/discord.js';
 
@@ -47,6 +49,8 @@ export interface App {
   queue: JobQueue;
   notifier: Notifier;
   reminders: ReminderService;
+  tasks: TaskService;
+  reports: ReportService;
   router: CommandRouter;
   telegram?: TelegramChannel;
   discord?: DiscordChannel;
@@ -113,6 +117,13 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     ...(quietHours ? { quietHours } : {}),
   });
   queue.register(REMINDER_JOB, reminders.jobHandler());
+  const tasks = new TaskService(dbh.db, queue, notifier, clock, audit, logger, {
+    timezone: config.APP_TIMEZONE,
+    ...(quietHours ? { quietHours } : {}),
+  });
+  queue.register(TASK_DUE_JOB, tasks.dueJobHandler());
+  const reports = new ReportService(dbh.db, tasks, reminders, queue, notifier, clock, config.APP_TIMEZONE);
+  queue.register(REPORT_JOB, reports.jobHandler());
 
   const health = new HealthRegistry(gate, VERSION);
   health.register('database', databaseCheck(dbh.db));
@@ -125,7 +136,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     const age = hb.lastTickAt ? clock.now().getTime() - new Date(hb.lastTickAt).getTime() : Infinity;
     return { status: age < hb.pollMs * 5 + 5000 ? 'ok' : 'down', data: { lastTickAt: hb.lastTickAt, running: hb.running } };
   });
-  health.register('ai', () => ({ status: 'disabled', detail: 'optional; core engine does not need it (Milestone 5)' }));
+  health.register('ai', () => ({ status: 'disabled', detail: 'optional; core engine does not need it (Milestone 9)' }));
 
   let app: App;
   const requestRestart = () => {
@@ -134,7 +145,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   };
 
   const router = new CommandRouter({
-    auth, audit, gate, health, queue, notifier, reminders, clock, logger,
+    auth, audit, gate, health, queue, notifier, reminders, tasks, reports, clock, logger,
     timezone: config.APP_TIMEZONE,
     version: VERSION,
     requestRestart,
@@ -177,7 +188,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   let stopped = false;
 
   app = {
-    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, router,
+    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, tasks, reports, router,
     ...(telegram ? { telegram } : {}),
     ...(discord ? { discord } : {}),
 
@@ -185,6 +196,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       const boot = await gate.boot();
       watcher.start();
       await auth.syncToDatabase(dbh.db, config.APP_TIMEZONE);
+      await reports.ensureScheduled();
       await audit.record({
         actorType: 'system',
         action: 'service.start',

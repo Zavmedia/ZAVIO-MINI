@@ -17,13 +17,13 @@ afterEach(async () => {
 describe('migrations', () => {
   it('creates the core schema and is idempotent', async () => {
     dbh = openDatabase(path.join(tmpDir(), 'm.db'));
-    expect(await pendingMigrations(dbh.db)).toEqual(['0001_core', '0002_reminders']);
+    expect(await pendingMigrations(dbh.db)).toEqual(['0001_core', '0002_reminders', '0003_projects']);
     const first = await migrateToLatest(dbh.db);
-    expect(first.applied).toEqual(['0001_core', '0002_reminders']);
+    expect(first.applied).toEqual(['0001_core', '0002_reminders', '0003_projects']);
     const second = await migrateToLatest(dbh.db);
     expect(second.applied).toEqual([]);
     const tables = (await dbh.db.introspection.getTables()).map((t) => t.name);
-    for (const t of ['users', 'authorized_identities', 'audit_events', 'service_state', 'scheduled_jobs']) {
+    for (const t of ['users', 'authorized_identities', 'audit_events', 'service_state', 'scheduled_jobs', 'projects', 'tasks', 'task_dependencies', 'project_notes']) {
       expect(tables).toContain(t);
     }
     expect(dbh.raw.pragma('journal_mode', { simple: true })).toBe('wal');

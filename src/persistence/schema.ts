@@ -98,7 +98,62 @@ export interface Database {
   scheduled_jobs: ScheduledJobsTable;
   reminders: RemindersTable;
   reminder_deliveries: ReminderDeliveriesTable;
+  projects: ProjectsTable;
+  tasks: TasksTable;
+  task_dependencies: TaskDependenciesTable;
+  project_notes: ProjectNotesTable;
 }
+
+export type TaskStatus =
+  | 'inbox' | 'planned' | 'ready' | 'in_progress' | 'waiting_for_user' | 'blocked' | 'in_review' | 'completed' | 'cancelled';
+export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low';
+
+export interface ProjectsTable {
+  id: Generated<number>;
+  slug: string;
+  name: string;
+  description: string | null;
+  status: 'active' | 'archived';
+  created_at: IsoTime;
+  updated_at: IsoTime;
+}
+
+export interface TasksTable {
+  id: Generated<number>;
+  /** null = inbox */
+  project_id: number | null;
+  parent_id: number | null;
+  kind: 'task' | 'milestone';
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  due_at: IsoTime | null;
+  estimate_hours: number | null;
+  blocked_reason: string | null;
+  completed_at: IsoTime | null;
+  created_by: string | null;
+  created_at: IsoTime;
+  updated_at: IsoTime;
+}
+
+export interface TaskDependenciesTable {
+  task_id: number;
+  depends_on_id: number;
+  created_at: IsoTime;
+}
+
+export interface ProjectNotesTable {
+  id: Generated<number>;
+  project_id: number;
+  kind: 'note' | 'decision' | 'activity';
+  body: string;
+  created_by: string | null;
+  created_at: IsoTime;
+}
+
+export type ProjectRow = Selectable<ProjectsTable>;
+export type TaskRow = Selectable<TasksTable>;
+export type ProjectNoteRow = Selectable<ProjectNotesTable>;
 
 export type ReminderRow = Selectable<RemindersTable>;
 

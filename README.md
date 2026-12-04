@@ -4,8 +4,9 @@ A lightweight, always-on personal AI operations assistant. It runs 24/7 on a VPS
 control it from your phone through Telegram and Discord. It handles reminders, projects,
 tasks, ZAV Info Tech follow-ups and approved work automations, and it has a persistent emergency stop.
 
-> **Status:** Milestones 1–3 done: core service, Telegram + Discord control, and reminders.
-> Projects/tasks (M4), AI (M5), automations (M6) and business/dev tools (M7) come next.
+> **Status:** Milestones 1–4 done: core service, Telegram + Discord control, reminders, and
+> projects/tasks/reports. Automations + approvals (M5), ZAV business (M6), dev tools (M7),
+> hardening (M8) and the optional AI layer (M9, last) come next.
 > See [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 >
 > **Works without AI.** Commands, the kill switch, reminders, scheduling and notifications all run
@@ -24,6 +25,15 @@ tasks, ZAV Info Tech follow-ups and approved work automations, and it has a pers
   - Duplicate requests don't create duplicate reminders.
   - Reminders missed while stopped are delivered late with a label, never dropped.
 
+- **Projects, tasks and reports, no AI.**
+  - Four starter projects (ZAV Info Tech, Bluemantle, Auto Trading, Life Execution OS), each with its own task list.
+  - `/task add bluemantle: fix login due friday 5pm !high ~2h` — project, due date, priority, estimate in one line. No project → inbox.
+  - Subtasks (`^12`), milestones (`+milestone`), dependencies (`/task depends 5 on 3`), loop detection.
+  - `/task next` picks the next workable task: priority, then due date, then id; skips blocked work, unmet dependencies and parents with open subtasks.
+  - Progress = estimate hours of completed leaf tasks ÷ all non-cancelled leaf tasks (1 h if no estimate; milestones excluded).
+  - Due alerts 1 h before and at the due time, with Done / Tomorrow / Cancel buttons.
+  - Morning agenda (8 AM), evening review (8 PM) and weekly report (Sunday 7 PM), built only from real data. A report more than 2 h late is skipped.
+
 - Typed, validated configuration. The service refuses to start with an unsafe config, such as a bot token with no allowlist.
 - SQLite database (WAL) with versioned migrations and an automatic backup before migrating.
 - Structured JSON logs that scrub secrets by field name and by token shape.
@@ -39,7 +49,7 @@ tasks, ZAV Info Tech follow-ups and approved work automations, and it has a pers
 
 ```bash
 nvm use            # Node 24 (22+ works)
-npm ci
+npm ci            # on Windows without Visual Studio: npm ci --ignore-scripts (better-sqlite3 ships a prebuilt binary)
 cp .env.example .env
 npm run dev        # starts with tsx watch
 curl -s http://127.0.0.1:8787/status

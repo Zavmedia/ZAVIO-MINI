@@ -124,7 +124,7 @@ describe('control plane (no AI anywhere)', () => {
   it('unknown text gets a rule-based hint; unbuilt features say so honestly', async () => {
     const { say, app } = await testApp();
     expect((await say('write me a poem about clouds'))?.text).toMatch(/didn't catch/);
-    expect((await say('/projects'))?.text).toMatch(/Milestone 4/);
+    expect((await say('/leads'))?.text).toMatch(/Milestone 6/);
     expect((await say('/nonsense'))?.text).toMatch(/Unknown command/);
     await app.stop();
   });

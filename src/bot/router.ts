@@ -14,6 +14,10 @@ import { RateLimiter } from '../core/rate-limit.js';
 import { ConfirmationStore } from './confirmations.js';
 import { matchIntent } from './nl.js';
 import { type Clock, fmtLocal, fmtRelative } from '../core/time.js';
+import type { TaskService } from '../tasks/service.js';
+import { TaskError } from '../tasks/service.js';
+import type { ReportService } from '../tasks/reports.js';
+import { taskCommands, taskCallback, type TaskCommandDeps } from '../tasks/commands.js';
 
 export interface RouterDeps {
   auth: Authorizer;
@@ -23,13 +27,15 @@ export interface RouterDeps {
   queue: JobQueue;
   notifier: Notifier;
   reminders: ReminderService;
+  tasks: TaskService;
+  reports: ReportService;
   clock: Clock;
   logger: Logger;
   timezone: string;
   version: string;
   /** Exit the process so the service manager restarts it. Never touches the gate. */
   requestRestart: () => void;
-  /** Optional AI fallback for free text no rule matched (Milestone 5). Must not be required. */
+  /** Optional AI fallback for free text no rule matched (Milestone 9). Must not be required. */
   aiFallback?: (msg: IncomingMessage) => Promise<OutgoingMessage | null>;
 }
 
@@ -44,7 +50,7 @@ type Handler = (ctx: Ctx) => Promise<OutgoingMessage>;
 interface CommandDef {
   summary: string;
   usage?: string;
-  section: 'General' | 'Reminders' | 'Control' | 'Coming soon';
+  section: 'General' | 'Reminders' | 'Projects & tasks' | 'Control' | 'Coming soon';
   run: Handler;
 }
 
@@ -119,6 +125,7 @@ export class CommandRouter {
     try {
       if (ns === 'ctl') return await this.controlCallback(cb.userId, actor, action ?? '', a ?? '');
       if (ns === 'rem') return await this.reminderCallback(actor, action ?? '', Number(a), b);
+      if (ns === 'task') return await taskCallback(this.taskDeps(), actor, action ?? '', Number(a));
       return text('This button has expired.');
     } catch (err) {
       return this.errorReply(err, `${ns}:${action}`);
@@ -269,16 +276,16 @@ export class CommandRouter {
         },
       },
 
-      tasks: soon('Tasks', 4),
-      projects: soon('Projects', 4),
-      project: soon('Project management', 4),
-      task: soon('Task management', 4),
-      report: soon('Daily/weekly reports', 4),
-      inbox: soon('Inbox', 4),
-      automation: soon('Automations', 6),
-      approvals: soon('Approvals', 6),
-      leads: soon('ZAV leads', 7),
+      ...taskCommands(this.taskDeps()),
+
+      automation: soon('Automations', 5),
+      approvals: soon('Approvals', 5),
+      leads: soon('ZAV leads', 6),
     };
+  }
+
+  private taskDeps(): TaskCommandDeps {
+    return { tasks: this.d.tasks, reports: this.d.reports, clock: this.d.clock, timezone: this.d.timezone };
   }
 
   // ---------------- control ----------------
@@ -399,7 +406,15 @@ export class CommandRouter {
     );
     if (awaiting.length) parts.push(`\n📬 Sent, not marked done\n` + awaiting.map((r) => `• ${r.title} (#${r.id}) — /reminder complete ${r.id}`).join('\n'));
     if (failed.length) parts.push(`\n⚠️ Failed deliveries\n` + failed.map((r) => `• ${r.title} (#${r.id})`).join('\n'));
-    parts.push('\n📋 Tasks & projects: Milestone 4 (not built yet).');
+    const due = await this.d.tasks.dueBefore(this.d.tasks.dayStart(now, 1));
+    parts.push(
+      due.length
+        ? '\n📋 Tasks due today / overdue\n' +
+            due.map((t) => `• #${t.id} ${t.title} — ${fmtLocal(t.due_at!, this.d.timezone)}${t.due_at! < now.toISOString() ? ' ⚠️ overdue' : ''}`).join('\n')
+        : '\n📋 No tasks due today.',
+    );
+    const next = await this.d.tasks.next();
+    if (next) parts.push(`➡️ Next up: #${next.id} ${next.title}`);
     return text(parts.join('\n'));
   }
 
@@ -433,7 +448,7 @@ export class CommandRouter {
       if (name === 'start') continue;
       (sections[c.section] ??= []).push(c.section === 'Coming soon' ? `/${name}` : `/${name} — ${c.summary}${c.usage ? `\n    ${c.usage}` : ''}`);
     }
-    const order = ['General', 'Reminders', 'Control', 'Coming soon'] as const;
+    const order = ['General', 'Reminders', 'Projects & tasks', 'Control', 'Coming soon'] as const;
     return (
       '📖 ZAVIO Mini commands\n' +
       order
@@ -466,14 +481,14 @@ export class CommandRouter {
     }
     return text(
       "🤔 I didn't catch that. I understand things like:\n" +
-        '• "remind me tomorrow 9am to call Arun"\n• "every weekday at 9am standup"\n• "what\'s on today" · "status" · "stop everything"\n' +
+        '• "remind me tomorrow 9am to call Arun"\n• "every weekday at 9am standup"\n• "add task bluemantle: fix login due friday" · "what\'s next"\n• "what\'s on today" · "status" · "stop everything"\n' +
         'Or send /help.',
     );
   }
 
   private errorReply(err: unknown, where: string): OutgoingMessage {
     if (err instanceof InvalidTransitionError) return text(`⚠️ ${err.message}`);
-    if (err instanceof ReminderNotFoundError || err instanceof ReminderStateError) return text(`⚠️ ${err.message}`);
+    if (err instanceof ReminderNotFoundError || err instanceof ReminderStateError || err instanceof TaskError) return text(`⚠️ ${err.message}`);
     const id = Math.random().toString(36).slice(2, 8);
     this.d.logger.error({ err, where, errorId: id }, 'command failed');
     // Never echo stack traces or raw errors into chat.

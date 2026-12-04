@@ -4,10 +4,25 @@ A lightweight, always-on personal AI operations assistant. It runs 24/7 on a VPS
 control it from your phone through Telegram and Discord. It handles reminders, projects,
 tasks, ZAV Info Tech follow-ups and approved work automations, and it has a persistent emergency stop.
 
-> **Status:** Milestone 1 (core service) is complete. The bots, reminders, projects and AI are
-> built in Milestones 2–7. See [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+> **Status:** Milestones 1–3 done: core service, Telegram + Discord control, and reminders.
+> Projects/tasks (M4), AI (M5), automations (M6) and business/dev tools (M7) come next.
+> See [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+>
+> **Works without AI.** Commands, the kill switch, reminders, scheduling and notifications all run
+> on plain code. If the AI API is down or out of quota, nothing critical stops.
 
 ## What works today
+
+- **Telegram + Discord control.** Numeric-ID allowlist, rate limits, and confirm buttons for `/kill` and `/recover`. Telegram works in private chats only; Discord works in DMs, via slash commands, or when you @mention it.
+- **Reminders in plain English, no AI.** One-time or recurring:
+  - "remind me tomorrow 10am to call the client"
+  - "every weekday at 9am standup"
+  - "every month on the 1st pay invoices"
+- **Reminder reliability:**
+  - Persistent job queue with leases, retries, and quiet hours.
+  - If Telegram is down, notifications go to Discord instead.
+  - Duplicate requests don't create duplicate reminders.
+  - Reminders missed while stopped are delivered late with a label, never dropped.
 
 - Typed, validated configuration. The service refuses to start with an unsafe config, such as a bot token with no allowlist.
 - SQLite database (WAL) with versioned migrations and an automatic backup before migrating.
@@ -42,13 +57,13 @@ npm test
 | `npm run migrate` | Apply migrations (backs up first) |
 | `npm run backup [label]` | Consistent online DB backup, keeps `BACKUP_KEEP` (default 14) |
 
-## Emergency controls (Telegram/Discord from Milestone 2)
+## Emergency controls
 
 | Command | Effect |
 |---|---|
 | `/pause` | Stop AI and automation. Reminders keep going (configurable). |
 | `/resume` | Back to running. Refused while killed. |
-| `/kill` | Emergency stop of everything except the control plane. Persists. |
+| `/kill` | Emergency stop of everything except the control plane. Asks for a confirm tap. `/kill now` skips the tap. Persists. |
 | `/recover` | Clear an emergency stop → paused. Then `/resume`. |
 | `/restart` | Restart the process. Never clears a kill. |
 

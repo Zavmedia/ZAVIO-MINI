@@ -20,7 +20,7 @@ ExecStart=/usr/bin/node /opt/zavio-mini/dist/main.js
 # work resumes: a crash restarts in paused mode; a kill survives every restart.
 Restart=on-failure
 RestartSec=5
-# Exit 78 = invalid configuration: don't loop, wait for the operator.
+# Exit 75 = /restart from chat → restarted. Exit 78 = invalid configuration: don't loop.
 RestartPreventExitStatus=78
 TimeoutStopSec=15
 KillSignal=SIGTERM

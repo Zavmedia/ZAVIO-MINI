@@ -58,9 +58,38 @@ systemd service. No microservices, no message broker, no web dashboard in the MV
 | `automation` / `scheduler` / `tool` | ✅ | ❌ | ❌ |
 
 Transitions: `running ⇄ paused` via `/pause` `/resume`. Any → `killed` via `/kill`.
-`killed → paused` only via an authorised `/recover`, then `/resume` to run again (two deliberate
-steps). `/restart` restarts the process but never changes the mode. After an **unclean**
+`killed → paused` only via an authorised `/recover` (confirm button), then `/resume` to run again
+(two deliberate steps). `/kill` asks for a confirm tap (single-use, bound to the user, 60 s);
+`/kill now` skips the tap for real emergencies. `/restart` exits with code 75 so systemd starts a
+fresh process; it never changes the mode. After an **unclean**
 shutdown (crash), the service starts in `paused` unless it was `killed` (stays killed).
+
+## 2a. AI-independent core (owner requirement, 2026-12-04)
+
+> The bot must not depend on any LLM for emergency work or automation. Everything critical has
+> to keep running when the AI API is down, slow, out of quota or not configured.
+
+How this is enforced:
+
+| Layer | Runs on | AI needed? |
+|---|---|---|
+| Identity allowlist, rate limits | code | **No** |
+| Slash commands (`/kill /pause /resume /recover /restart /status /health /logs`) | code | **No** |
+| Everyday free text ("remind me…", "what's on today", "stop everything") | rule-based intent matcher (`src/bot/nl.ts`) + chrono-node date parsing | **No** |
+| Reminder parsing incl. recurring ("every weekday at 9am") | regex + chrono + Luxon (`src/reminders/parse.ts`) | **No** |
+| Scheduler / job queue, retries, leases, quiet hours | SQLite-backed worker (`src/scheduler/worker.ts`) | **No** |
+| Notifications with Telegram ⇄ Discord fallback | `src/notify/notifier.ts` | **No** |
+| Automations & approvals (Milestone 6) | typed workflow steps + tool registry | **No** — AI steps are optional, each with a deterministic fallback |
+| Reports (Milestone 4) | templates over real DB data | **No** — AI may add a summary paragraph when available |
+| Unrecognised free text, drafting, planning from a brief | AI (Milestone 5) | Yes — optional; when AI is down the owner gets a rule-based hint |
+
+Rules:
+1. **Only `src/ai/` may import an AI SDK.** `tests/ai-independence.test.ts` fails the build if any
+   other module does. The composition root wires AI in as an *optional* fallback only.
+2. AI output is never trusted to trigger control actions. "stop everything" in free text opens the
+   same confirm button as `/kill`; it does not kill on its own.
+3. Every job handler returns a typed outcome (`done / defer / retry / fail`); none may block on AI.
+4. `/status` always reports `Core engine: rule-based, works without AI`.
 
 ## 3. Technology choices
 
@@ -75,7 +104,7 @@ shutdown (crash), the service starts in `paused` unless it was `killed` (stays k
 | Validation | zod | Every env var, command and tool input. |
 | Logging | pino + redaction | Structured JSON; secrets scrubbed by path and by pattern. |
 | HTTP | Fastify, bound to 127.0.0.1 | Health/status only; never exposed publicly. |
-| Time | Luxon + rrule | Timezone-correct scheduling, RFC 5545 recurrence. |
+| Time | Luxon + chrono-node | Timezone-correct scheduling; deterministic natural-language date parsing. Recurrence is a small typed rule set (daily/weekly/monthly/every-N), not RRULE. |
 | Tests | Vitest | Fast, TS-native. |
 | Process manager | systemd (Linux), NSSM/WinSW (Windows) | Restart on crash, start on boot. |
 
@@ -99,10 +128,14 @@ src/
     backup.ts                  online SQLite backup
   observability/health.ts      health checks registry
   api/server.ts                127.0.0.1 health server
-  (later phases)
-  integrations/telegram|discord|gemini|search
-  bot/                         platform-neutral command router
-  ai/ reminders/ projects/ tasks/ automations/ approvals/ business/ development/ research/
+  core/auth/                   identity allowlist
+  core/rate-limit.ts, core/time.ts (clock, quiet hours)
+  bot/                         platform-neutral router, rule-based intents, confirmations
+  scheduler/worker.ts          persistent job queue + worker
+  notify/notifier.ts           owner notifications with channel fallback
+  reminders/                   parser, recurrence engine, service
+  integrations/telegram|discord
+  (later) ai/ projects/ tasks/ automations/ approvals/ business/ development/ research/
 scripts/                       install, backup, restore, deploy
 deploy/                        systemd units, logrotate, Windows service config
 tests/
@@ -127,6 +160,11 @@ is kept for display and recurrence. `audit_events` is protected by SQLite trigge
 (`locked_until`) and records an `idempotency_key`, so a crash mid-delivery cannot cause a
 duplicate send. Failed attempts back off exponentially with a cap; nothing is silently dropped.
 On boot the worker simply resumes polling — there are no in-memory-only timers.
+
+Jobs whose gate category is blocked (e.g. everything while killed) are **not claimed** — they stay
+queued and run when allowed, labelled "late". A kill during a running job returns it to the queue
+without burning an attempt. Reminder delivery is at-least-once: a `reminder_deliveries` row for the
+occurrence prevents resends on retry; the one gap is a crash between "sent" and recording it.
 
 ## 7. AI and tools (Phase 5+)
 

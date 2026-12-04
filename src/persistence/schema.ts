@@ -58,13 +58,49 @@ export interface ScheduledJobsTable {
   updated_at: IsoTime;
 }
 
+export interface RemindersTable {
+  id: Generated<number>;
+  title: string;
+  description: string | null;
+  /** Next (or only) occurrence, UTC. */
+  due_at: IsoTime;
+  timezone: string;
+  recurrence: string | null; // JSON Recurrence
+  priority: 'normal' | 'urgent';
+  channels: 'auto' | 'telegram' | 'discord' | 'both';
+  lead_minutes: string | null;
+  related_type: string | null;
+  related_id: number | null;
+  status: 'scheduled' | 'sent' | 'snoozed' | 'completed' | 'cancelled' | 'failed';
+  dedupe_key: string;
+  created_by: string | null;
+  last_sent_at: IsoTime | null;
+  created_at: IsoTime;
+  updated_at: IsoTime;
+}
+
+export interface ReminderDeliveriesTable {
+  id: Generated<number>;
+  reminder_id: number;
+  occurrence_at: IsoTime;
+  attempt: number;
+  channel: string | null;
+  status: 'sent' | 'failed';
+  error: string | null;
+  created_at: IsoTime;
+}
+
 export interface Database {
   users: UsersTable;
   authorized_identities: AuthorizedIdentitiesTable;
   audit_events: AuditEventsTable;
   service_state: ServiceStateTable;
   scheduled_jobs: ScheduledJobsTable;
+  reminders: RemindersTable;
+  reminder_deliveries: ReminderDeliveriesTable;
 }
+
+export type ReminderRow = Selectable<RemindersTable>;
 
 export type AuditEventRow = Selectable<AuditEventsTable>;
 export type NewAuditEvent = Insertable<AuditEventsTable>;

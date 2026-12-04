@@ -7,9 +7,9 @@ known issues, next milestone. Status is updated here as milestones land.
 |---|---|---|---|
 | 0 | Repository assessment, architecture, plan, security & deployment docs | — | ✅ Done |
 | 1 | Core service: config, SQLite + migrations, logging, audit, health, ExecutionGate, backup, CI | 0 | ✅ Done |
-| 2 | Telegram + Discord control: allowlists, rate limits, `/start /help /status /health /pause /resume /kill /restart /recover` | 1 | ⏳ Next — needs bot tokens + owner IDs |
-| 3 | PA & reminders: persistent scheduler, NL + recurring reminders, quiet hours, `/remind /reminders /today`, snooze/complete/cancel | 2 | Planned |
-| 4 | Projects & tasks: projects, milestones, tasks, subtasks, dependencies, progress formula, `/projects /tasks /task next`, daily/weekly reports | 3 | Planned |
+| 2 | Telegram + Discord control: allowlists, rate limits, `/start /help /status /health /pause /resume /kill /restart /recover` | 1 | ✅ Built & tested offline — live test needs your tokens |
+| 3 | PA & reminders: persistent scheduler, NL + recurring reminders, quiet hours, `/remind /reminders /today`, snooze/complete/cancel | 2 | ✅ Done (lead-time alerts move to M4 deadlines) |
+| 4 | ⏳ Next — Projects & tasks: projects, milestones, tasks, subtasks, dependencies, progress formula, `/projects /tasks /task next`, daily/weekly reports | 3 | Planned |
 | 5 | AI core & memory: Gemini adapter, context loading, structured tool calls, memory categories, usage budget | 4 | Planned — needs Gemini key |
 | 6 | Automation & approvals: workflow definitions/runs, approval queue bound to payload hash, `/automation /approvals /approve /reject`, starter workflows | 5 | Planned |
 | 7 | Business & development: ZAV leads/follow-ups/manual ledger, read-only repo inspection, allowlisted test/build, health checks | 6 | Planned |
@@ -29,13 +29,29 @@ reachable from the phone early and later milestones are deployed incrementally.
 - [x] Secrets are redacted from logs.
 - [x] Online database backup script.
 
-## Milestone 2 — exit criteria (next)
+## Cross-cutting rule: no AI on critical paths
 
-- [ ] Owner can run every control command from Telegram and from Discord.
-- [ ] Non-allowlisted users are rejected before any AI or tool call, and the attempt is audited.
-- [ ] `/kill` requires a confirmation tap (inline button) and takes effect within 1 s.
-- [ ] Per-user rate limiting on commands.
-- [ ] Bot keeps answering `/status` and `/recover` while killed.
+Control, scheduling, reminders, notifications, approvals and automations run on deterministic
+code. AI (Milestone 5) is an optional enhancer only. Enforced by `tests/ai-independence.test.ts`.
+
+## Milestone 2 — exit criteria
+
+- [x] Owner can run every control command from Telegram and from Discord (router + adapters; Telegram adapter tested end-to-end offline).
+- [x] Non-allowlisted users are rejected before any parsing, AI or tool call, and the attempt is audited.
+- [x] `/kill` requires a confirmation tap (single-use, user-bound, 60 s); `/kill now` for emergencies.
+- [x] Per-user rate limiting on commands (kill button exempt).
+- [x] Bot keeps answering `/status` and `/recover` while killed.
+- [x] Telegram ⇄ Discord fallback for notifications; either platform failing never stops the service.
+- [ ] Live verification with real bot tokens on the VPS (needs owner's tokens).
+
+## Milestone 3 — exit criteria
+
+- [x] Natural-language one-time + recurring reminders, no AI.
+- [x] Reminders survive restart and are not duplicated (tested).
+- [x] Snooze / done / cancel via buttons and commands.
+- [x] Timezone (Asia/Kolkata default) and quiet hours respected; urgent bypasses quiet hours.
+- [x] Delivery retries with backoff; permanent failures flagged in `/reminders` and `/today`.
+- [x] Missed reminders (killed/offline) delivered late with a label, never dropped.
 
 ## Progress formula (Milestone 4, documented in advance)
 

@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import { Migrator, type Migration, type MigrationProvider } from 'kysely/migration';
 import * as m0001 from './migrations/0001_core.js';
+import * as m0002 from './migrations/0002_reminders.js';
 
 /**
  * Migrations are registered statically (not discovered from disk) so they work
@@ -9,6 +10,7 @@ import * as m0001 from './migrations/0001_core.js';
  */
 const MIGRATIONS: Record<string, Migration> = {
   '0001_core': m0001,
+  '0002_reminders': m0002,
 };
 
 class StaticProvider implements MigrationProvider {

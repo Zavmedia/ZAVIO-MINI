@@ -54,6 +54,18 @@ needed, you do not have to change them.
 Discord: the bot needs **no privileged intents** — it acts on slash commands, DMs and messages
 that mention it. Invite it with the `bot` and `applications.commands` scopes only.
 
+### First contact with the bots
+
+- **Telegram:** open your bot and send `/start` once. Telegram bots can't message a user who
+  hasn't messaged them first, so reminders can't reach you until you do this.
+- **Discord:** invite the bot to your private server using the `bot` and `applications.commands`
+  scopes. Slash commands appear immediately in the servers listed in `DISCORD_ALLOWED_GUILD_IDS`
+  (global registration can take longer). You can also DM the bot, or @mention it in an allowed
+  channel. If you set `DISCORD_CONTROL_CHANNEL_ID`, notifications go to that channel; otherwise
+  they come by DM.
+- If one platform's token is wrong or the platform is down, the other keeps working.
+  `/health` shows which one is down.
+
 ## 3. Install on Linux (VM)
 
 ```bash

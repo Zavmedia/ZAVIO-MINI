@@ -10,14 +10,16 @@ import { migrateToLatest, pendingMigrations } from './persistence/migrator.js';
 import { backupDatabase } from './persistence/backup.js';
 import { AuditLog } from './core/audit/audit.js';
 import { ExecutionGate, GateWatcher } from './core/emergency-stop/execution-gate.js';
-import {
-  HealthRegistry,
-  databaseCheck,
-  diskCheck,
-  memoryCheck,
-  executionModeCheck,
-} from './observability/health.js';
+import { HealthRegistry, databaseCheck, diskCheck, memoryCheck, executionModeCheck } from './observability/health.js';
 import { buildHealthServer } from './api/server.js';
+import { systemClock, type Clock } from './core/time.js';
+import { Authorizer } from './core/auth/authorizer.js';
+import { Notifier } from './notify/notifier.js';
+import { JobQueue } from './scheduler/worker.js';
+import { ReminderService, REMINDER_JOB } from './reminders/service.js';
+import { CommandRouter } from './bot/router.js';
+import { TelegramChannel } from './integrations/telegram/telegram.js';
+import { DiscordChannel } from './integrations/discord/discord.js';
 
 export const VERSION = readVersion();
 
@@ -30,6 +32,9 @@ function readVersion(): string {
   }
 }
 
+/** Exit code that asks the service manager to start us again (systemd: Restart=on-failure). */
+export const RESTART_EXIT_CODE = 75;
+
 export interface App {
   config: AppConfig;
   logger: Logger;
@@ -39,6 +44,12 @@ export interface App {
   gate: ExecutionGate;
   health: HealthRegistry;
   server: FastifyInstance;
+  queue: JobQueue;
+  notifier: Notifier;
+  reminders: ReminderService;
+  router: CommandRouter;
+  telegram?: TelegramChannel;
+  discord?: DiscordChannel;
   start(): Promise<void>;
   stop(reason?: string): Promise<void>;
 }
@@ -46,23 +57,28 @@ export interface App {
 export interface CreateAppOptions {
   config?: AppConfig;
   logger?: Logger;
+  clock?: Clock;
   /** Skip binding the HTTP port (tests). */
   listen?: boolean;
+  /** Skip connecting to Telegram/Discord even if tokens are set (tests). */
+  connectBots?: boolean;
+  /** Skip the background worker timer (tests drive queue.tick()). */
+  startWorker?: boolean;
+  onRestart?: () => void;
 }
 
 export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   const config = opts.config ?? loadConfig();
+  const clock = opts.clock ?? systemClock;
   const scrubber = new SecretScrubber(secretValues(config));
-  const logger =
-    opts.logger ??
-    createLogger({ level: config.LOG_LEVEL, scrubber, pretty: config.NODE_ENV === 'development' });
+  const logger = opts.logger ?? createLogger({ level: config.LOG_LEVEL, scrubber, pretty: config.NODE_ENV === 'development' });
 
   const dbh = openDatabase(config.DATABASE_URL);
 
   // Migrations: back up first if there is anything to apply to an existing database.
   if (config.MIGRATE_ON_START) {
     const pending = await pendingMigrations(dbh.db);
-    if (pending.length > 0 && dbh.file !== ':memory:' && fs.statSync(dbh.file).size > 0) {
+    if (pending.length > 0 && dbh.file !== ':memory:') {
       const existing = await dbh.db.introspection.getTables();
       if (existing.some((t) => t.name === 'service_state')) {
         const file = await backupDatabase(dbh.raw, config.BACKUP_DIR, 'pre-migrate');
@@ -84,28 +100,91 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   });
   const watcher = new GateWatcher(gate, logger);
 
+  const auth = new Authorizer(config);
+  const notifier = new Notifier(logger, config.NOTIFY_PRIMARY);
+  const queue = new JobQueue(dbh.db, gate, clock, logger, audit, {
+    pollMs: config.WORKER_POLL_MS,
+    maxConcurrent: config.MAX_CONCURRENT_JOBS,
+  });
+  const quietHours =
+    config.QUIET_HOURS_START && config.QUIET_HOURS_END ? { start: config.QUIET_HOURS_START, end: config.QUIET_HOURS_END } : undefined;
+  const reminders = new ReminderService(dbh.db, queue, notifier, clock, audit, logger, {
+    timezone: config.APP_TIMEZONE,
+    ...(quietHours ? { quietHours } : {}),
+  });
+  queue.register(REMINDER_JOB, reminders.jobHandler());
+
   const health = new HealthRegistry(gate, VERSION);
   health.register('database', databaseCheck(dbh.db));
   health.register('disk', diskCheck(path.dirname(path.resolve(dbh.file === ':memory:' ? '.' : dbh.file))));
   health.register('memory', memoryCheck());
   health.register('execution', executionModeCheck(gate));
+  health.register('scheduler', () => {
+    const hb = queue.heartbeat();
+    if (opts.startWorker === false) return { status: 'disabled', detail: 'worker not started' };
+    const age = hb.lastTickAt ? clock.now().getTime() - new Date(hb.lastTickAt).getTime() : Infinity;
+    return { status: age < hb.pollMs * 5 + 5000 ? 'ok' : 'down', data: { lastTickAt: hb.lastTickAt, running: hb.running } };
+  });
+  health.register('ai', () => ({ status: 'disabled', detail: 'optional; core engine does not need it (Milestone 5)' }));
+
+  let app: App;
+  const requestRestart = () => {
+    if (opts.onRestart) return opts.onRestart();
+    void app.stop('restart requested').finally(() => process.exit(RESTART_EXIT_CODE));
+  };
+
+  const router = new CommandRouter({
+    auth, audit, gate, health, queue, notifier, reminders, clock, logger,
+    timezone: config.APP_TIMEZONE,
+    version: VERSION,
+    requestRestart,
+  });
+
+  let telegram: TelegramChannel | undefined;
+  let discord: DiscordChannel | undefined;
+  if (opts.connectBots !== false && config.TELEGRAM_BOT_TOKEN) {
+    telegram = new TelegramChannel({ token: config.TELEGRAM_BOT_TOKEN, ownerIds: config.TELEGRAM_ALLOWED_USER_IDS, router, logger, scrubber });
+    notifier.register(telegram);
+    const t = telegram;
+    health.register('telegram', () => {
+      const s = t.status();
+      return { status: s.ready ? 'ok' : 'down', ...(s.lastError ? { detail: s.lastError } : {}) };
+    });
+  } else {
+    health.register('telegram', () => ({ status: 'disabled', detail: 'TELEGRAM_BOT_TOKEN not set' }));
+  }
+  if (opts.connectBots !== false && config.DISCORD_BOT_TOKEN) {
+    discord = new DiscordChannel({
+      token: config.DISCORD_BOT_TOKEN,
+      ...(config.DISCORD_APPLICATION_ID ? { applicationId: config.DISCORD_APPLICATION_ID } : {}),
+      ...(config.DISCORD_CONTROL_CHANNEL_ID ? { controlChannelId: config.DISCORD_CONTROL_CHANNEL_ID } : {}),
+      auth,
+      ownerIds: config.DISCORD_ALLOWED_USER_IDS,
+      guildIds: config.DISCORD_ALLOWED_GUILD_IDS,
+      router, logger, scrubber,
+    });
+    notifier.register(discord);
+    const dch = discord;
+    health.register('discord', () => {
+      const s = dch.status();
+      return { status: s.ready ? 'ok' : 'down', ...(s.lastError ? { detail: s.lastError } : {}) };
+    });
+  } else {
+    health.register('discord', () => ({ status: 'disabled', detail: 'DISCORD_BOT_TOKEN not set' }));
+  }
 
   const server = buildHealthServer(health);
   let stopped = false;
 
-  return {
-    config,
-    logger,
-    scrubber,
-    dbh,
-    audit,
-    gate,
-    health,
-    server,
+  app = {
+    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, router,
+    ...(telegram ? { telegram } : {}),
+    ...(discord ? { discord } : {}),
 
     async start() {
       const boot = await gate.boot();
       watcher.start();
+      await auth.syncToDatabase(dbh.db, config.APP_TIMEZONE);
       await audit.record({
         actorType: 'system',
         action: 'service.start',
@@ -116,20 +195,37 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
         await server.listen({ host: config.HEALTH_HOST, port: config.HEALTH_PORT });
         logger.info({ host: config.HEALTH_HOST, port: config.HEALTH_PORT }, 'health server listening');
       }
+      if (opts.startWorker !== false) queue.start();
+
+      const menu = router.menu();
+      await Promise.all([telegram?.start(menu), discord?.start(menu)]);
+      if (!telegram && !discord) logger.warn('no bot tokens configured — only the local health server is available');
+
       logger.info({ version: VERSION, mode: boot.mode }, 'ZAVIO Mini started');
+
+      // Tell the owner we're up — and loudly if we came back from a crash.
+      if (telegram || discord) {
+        const note = !boot.previousShutdownClean
+          ? `⚠️ ZAVIO Mini restarted after an unexpected stop. Mode: ${boot.mode.toUpperCase()}${boot.mode === 'paused' ? ' (safe mode) — send /resume when ready' : boot.mode === 'killed' ? ' — send /recover when ready' : ''}.`
+          : `🟢 ZAVIO Mini v${VERSION} online. Mode: ${boot.mode}.`;
+        setTimeout(() => {
+          notifier.send({ text: note }).catch((err: unknown) => logger.warn({ err }, 'startup notice not delivered'));
+        }, 4000).unref();
+      }
     },
 
     async stop(reason = 'shutdown') {
       if (stopped) return;
       stopped = true;
       logger.info({ reason }, 'stopping');
+      queue.stop();
       watcher.stop();
+      await Promise.allSettled([telegram?.stop(), discord?.stop()]);
       await server.close().catch(() => undefined);
-      await audit
-        .record({ actorType: 'system', action: 'service.stop', outcome: 'success', details: { reason } })
-        .catch(() => undefined);
+      await audit.record({ actorType: 'system', action: 'service.stop', outcome: 'success', details: { reason } }).catch(() => undefined);
       await gate.markCleanShutdown();
       await dbh.close();
     },
   };
+  return app;
 }

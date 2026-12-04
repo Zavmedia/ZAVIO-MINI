@@ -70,6 +70,8 @@ export const envSchema = z
     QUIET_HOURS_START: hhmm,
     QUIET_HOURS_END: hhmm,
 
+    NOTIFY_PRIMARY: z.enum(['telegram', 'discord']).default('telegram'),
+    WORKER_POLL_MS: z.coerce.number().int().min(250).max(60000).default(2000),
     MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(16).default(2),
     AI_DAILY_BUDGET: z.coerce.number().int().min(0).optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

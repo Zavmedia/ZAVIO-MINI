@@ -219,6 +219,8 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       stopped = true;
       logger.info({ reason }, 'stopping');
       queue.stop();
+      // Let in-flight jobs finish (bounded) before the DB closes; unfinished ones are reclaimed on next boot.
+      await Promise.race([queue.drain(), new Promise((r) => setTimeout(r, 5000).unref())]);
       watcher.stop();
       await Promise.allSettled([telegram?.stop(), discord?.stop()]);
       await server.close().catch(() => undefined);

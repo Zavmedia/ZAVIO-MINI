@@ -94,7 +94,7 @@ describe('reminders end-to-end (fake clock, fake channels)', () => {
     await advance(9 * 60 * MIN); // past 07:00 IST
     expect(tg.sent).toHaveLength(2);
     expect(tg.sent[1]!.text).toMatch(/sleep/);
-    expect(tg.sent[1]!.text).toMatch(/Late by/);
+    expect(tg.sent[1]!.text).toMatch(/Late by .*\(held for quiet hours\)/);
     await app.stop();
   });
 
@@ -135,8 +135,8 @@ describe('reminders end-to-end (fake clock, fake channels)', () => {
     const tg = new FakeChannel('telegram');
     app2.notifier.register(tg);
     await app2.start();
-    await app2.queue.tick();
-    await app2.queue.tick();
+    await app2.queue.runDue();
+    await app2.queue.runDue();
     expect(tg.sent).toHaveLength(1);
     expect(tg.sent[0]!.text).toMatch(/deploy/);
     await app2.stop();

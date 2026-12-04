@@ -73,6 +73,15 @@ describe('control plane (no AI anywhere)', () => {
     await app.stop();
   });
 
+  it('/pause tells the truth about reminders', async () => {
+    const off = await testApp({ REMINDERS_DURING_PAUSE: 'false' });
+    expect((await off.say('/pause'))?.text).toMatch(/reminders are held/);
+    await off.app.stop();
+    const on = await testApp();
+    expect((await on.say('/pause'))?.text).toMatch(/reminders still deliver/);
+    await on.app.stop();
+  });
+
   it('/pause and /resume', async () => {
     const { say, app } = await testApp();
     expect((await say('/pause'))?.text).toMatch(/Paused/);

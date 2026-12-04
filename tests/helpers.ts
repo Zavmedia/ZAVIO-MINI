@@ -70,7 +70,7 @@ export async function testApp(overrides: Record<string, string> = {}, start = ne
   /** Advance time and run the worker until idle. */
   const advance = async (ms: number) => {
     clock.advance(ms);
-    for (let i = 0; i < 20; i++) if ((await app.queue.tick()) === 0) break;
+    for (let i = 0; i < 20; i++) if ((await app.queue.runDue()) === 0) break;
   };
   return { app, clock, tg, dc, say, tap, advance, restarts, config };
 }

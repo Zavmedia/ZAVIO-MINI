@@ -27,10 +27,10 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     q.register('t', { category: 'automation', handle: async ({ payload }) => (ran.push((payload as { n: string }).n), { type: 'done' }) });
     await q.enqueue({ kind: 't', payload: { n: 'b' }, runAt: new Date('2026-12-04T00:02:00Z') });
     await q.enqueue({ kind: 't', payload: { n: 'a' }, runAt: new Date('2026-12-04T00:01:00Z') });
-    await q.tick();
+    await q.runDue();
     expect(ran).toEqual([]);
     clock.advance(3 * 60_000);
-    await q.tick();
+    await q.runDue();
     expect(ran.sort()).toEqual(['a', 'b']);
   });
 
@@ -52,13 +52,13 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
       onFinalFailure: async (_j, e) => void (finalError = e),
     });
     const { id } = await q.enqueue({ kind: 'flaky', runAt: clock.now(), maxAttempts: 3 });
-    await q.tick();
+    await q.runDue();
     expect((await job(id)).run_at).toBe('2026-12-04T00:00:01.000Z'); // 1s
     clock.advance(1000);
-    await q.tick();
+    await q.runDue();
     expect((await job(id)).run_at).toBe('2026-12-04T00:00:03.000Z'); // +2s
     clock.advance(2000);
-    await q.tick();
+    await q.runDue();
     const j = await job(id);
     expect(calls).toBe(3);
     expect(j.status).toBe('failed');
@@ -70,7 +70,7 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     const { q, clock, job } = await setup();
     q.register('boom', { category: 'automation', handle: async () => { throw new Error('kaboom'); } });
     const { id } = await q.enqueue({ kind: 'boom', runAt: clock.now() });
-    await q.tick();
+    await q.runDue();
     const j = await job(id);
     expect(j.status).toBe('pending');
     expect(j.last_error).toBe('kaboom');
@@ -81,7 +81,7 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     const until = new Date('2026-12-04T02:00:00Z');
     q.register('d', { category: 'reminder_delivery', handle: async (): Promise<JobOutcome> => ({ type: 'defer', until, reason: 'quiet hours' }) });
     const { id } = await q.enqueue({ kind: 'd', runAt: clock.now() });
-    await q.tick();
+    await q.runDue();
     const j = await job(id);
     expect(j.status).toBe('pending');
     expect(j.attempts).toBe(0);
@@ -97,18 +97,18 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     const a = await q.enqueue({ kind: 'a', runAt: clock.now() });
 
     await gate.kill('owner');
-    await q.tick();
+    await q.runDue();
     expect(ran).toBe(0);
     expect((await job(r.id)).status).toBe('pending');
 
     await gate.recover('owner'); // → paused: reminders allowed, automation not
-    await q.tick();
+    await q.runDue();
     expect(ran).toBe(1);
     expect((await job(r.id)).status).toBe('succeeded');
     expect((await job(a.id)).status).toBe('pending');
 
     await gate.resume('owner');
-    await q.tick();
+    await q.runDue();
     expect((await job(a.id)).status).toBe('succeeded');
   });
 
@@ -119,10 +119,9 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
       handle: ({ signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(signal.reason))),
     });
     const { id } = await q.enqueue({ kind: 'long', runAt: clock.now() });
-    const tick = q.tick();
-    await new Promise((r) => setTimeout(r, 10));
+    await q.tick(); // starts the job, does not wait
     await gate.kill('owner');
-    await tick;
+    await q.drain();
     const j = await job(id);
     expect(j.status).toBe('pending');
     expect(j.attempts).toBe(0);
@@ -135,10 +134,10 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     const { id } = await q.enqueue({ kind: 'c', runAt: clock.now() });
     // Simulate another worker that claimed it and then died.
     await dbh.db.updateTable('scheduled_jobs').set({ status: 'running', locked_until: '2026-12-04T00:00:30.000Z', locked_by: 'dead' }).where('id', '=', id).execute();
-    await q.tick();
+    await q.runDue();
     expect(ran).toBe(0); // lease still valid
     clock.advance(60_000);
-    await q.tick();
+    await q.runDue();
     expect(ran).toBe(1);
     expect((await job(id)).status).toBe('succeeded');
   });
@@ -150,5 +149,61 @@ describe('JobQueue (persistent, LLM-free scheduler)', () => {
     expect(await q.cancelWhere('x', 'reminderId', 7)).toBe(1);
     expect((await job(a.id)).status).toBe('cancelled');
     expect((await job(b.id)).status).toBe('pending');
+  });
+
+  it('a slow job does not delay other due jobs (no head-of-line blocking)', async () => {
+    const { dbh, gate, audit, clock } = await setup();
+    const q = new JobQueue(dbh.db, gate, clock, silentLogger, audit, { maxConcurrent: 2 });
+    let release!: () => void;
+    q.register('slow', { category: 'automation', handle: () => new Promise((r) => (release = () => r({ type: 'done' }))) });
+    let delivered = 0;
+    q.register('rem', { category: 'reminder_delivery', handle: async () => (delivered++, { type: 'done' }) });
+    await q.enqueue({ kind: 'slow', runAt: clock.now() });
+    await q.tick(); // slow job starts and keeps running
+    await q.enqueue({ kind: 'rem', runAt: clock.now() });
+    await q.tick();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(delivered).toBe(1);
+    release();
+    await q.drain();
+  });
+
+  it('renews its own lease so a long job is never reclaimed and run twice', async () => {
+    const { dbh, gate, audit, clock, job } = await setup();
+    const a = new JobQueue(dbh.db, gate, clock, silentLogger, audit, { leaseMs: 60_000, workerId: 'A' });
+    const b = new JobQueue(dbh.db, gate, clock, silentLogger, audit, { leaseMs: 60_000, workerId: 'B' });
+    let starts = 0;
+    let release!: () => void;
+    const handler = { category: 'automation' as const, handle: () => (starts++, new Promise<JobOutcome>((r) => (release = () => r({ type: 'done' })))) };
+    a.register('long', handler);
+    b.register('long', handler);
+    const { id } = await a.enqueue({ kind: 'long', runAt: clock.now() });
+    await a.tick();
+    for (let i = 0; i < 5; i++) {
+      clock.advance(50_000); // well past the original 60 s lease in total
+      await a.tick(); // renews
+      await b.tick(); // must not reclaim
+    }
+    expect(starts).toBe(1);
+    expect((await job(id)).locked_by).toBe('A');
+    release();
+    await a.drain();
+    expect((await job(id)).status).toBe('succeeded');
+  });
+
+  it('times out a hung handler and retries it', async () => {
+    const { q, clock, job } = await setup();
+    let sawAbort = false;
+    q.register('hang', {
+      category: 'automation',
+      timeoutMs: 30,
+      handle: ({ signal }) => new Promise(() => signal.addEventListener('abort', () => (sawAbort = true))),
+    });
+    const { id } = await q.enqueue({ kind: 'hang', runAt: clock.now() });
+    await q.runDue();
+    const j = await job(id);
+    expect(sawAbort).toBe(true);
+    expect(j.status).toBe('pending');
+    expect(j.last_error).toMatch(/timed out/);
   });
 });

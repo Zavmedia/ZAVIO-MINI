@@ -271,7 +271,8 @@ export class ReminderService {
 
     if (!already) {
       const lateMs = now.getTime() - new Date(p.occurrenceAt).getTime();
-      const msg = this.deliveryMessage(r, lateMs, !!p.snooze);
+      const heldForQuiet = ctx.job.last_error?.startsWith('deferred: quiet hours') ?? false;
+      const msg = this.deliveryMessage(r, lateMs, !!p.snooze, heldForQuiet);
       try {
         const channels = await this.notifier.send(msg, r.channels);
         await this.recordDelivery(r.id, p.occurrenceAt, ctx.job.attempts, channels.join(','), 'sent', null);
@@ -295,12 +296,12 @@ export class ReminderService {
     return { type: 'done' };
   }
 
-  private deliveryMessage(r: ReminderRow, lateMs: number, snoozed: boolean): OutgoingMessage {
+  private deliveryMessage(r: ReminderRow, lateMs: number, snoozed: boolean, heldForQuiet: boolean): OutgoingMessage {
     const lines = [`${r.priority === 'urgent' ? '❗' : '⏰'} Reminder: ${r.title}`];
     if (r.description) lines.push(r.description);
     if (lateMs > this.late) {
       const dueAt = new Date(this.clock.now().getTime() - lateMs);
-      lines.push(`⚠️ Late by ${fmtDuration(lateMs)}: was due ${fmtLocal(dueAt, r.timezone)} (service was paused, stopped or offline).`);
+      lines.push(`⚠️ Late by ${fmtDuration(lateMs)}: was due ${fmtLocal(dueAt, r.timezone)} ${heldForQuiet ? '(held for quiet hours)' : '(service was stopped, killed or offline)'}.`);
     }
     if (snoozed) lines.push('(snoozed)');
     lines.push(`#${r.id}`);

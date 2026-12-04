@@ -29,9 +29,18 @@ export interface JobContext {
 export interface JobHandler {
   /** Gate category this job runs under (e.g. reminder_delivery, automation). */
   category: Exclude<ExecutionCategory, 'control'>;
+  /** Hard limit per attempt (default 10 min). The signal aborts, and the attempt counts as a retry. */
+  timeoutMs?: number;
   handle(ctx: JobContext): Promise<JobOutcome>;
   /** Called once when a job finally fails (all attempts used) so the owner can be told. */
   onFinalFailure?(job: ScheduledJobRow, error: string): Promise<void>;
+}
+
+export class JobTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`timed out after ${Math.round(ms / 1000)}s`);
+    this.name = 'JobTimeoutError';
+  }
 }
 
 export interface EnqueueInput {
@@ -64,6 +73,8 @@ export class JobQueue {
   private timer: NodeJS.Timeout | undefined;
   private running = 0;
   private ticking = false;
+  /** Jobs this worker is executing right now (id → promise). */
+  private readonly inflight = new Map<number, Promise<void>>();
   private lastTickAt: Date | undefined;
   private readonly opts: Required<WorkerOptions>;
 
@@ -158,17 +169,31 @@ export class JobQueue {
     return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
   }
 
-  /** One polling cycle. Public so tests can drive it deterministically. Resolves when the batch finishes. */
+  /**
+   * One polling cycle: renew our own leases, reclaim dead ones, claim due jobs and
+   * START them. It does not wait for jobs to finish, so a slow job never delays a
+   * reminder that falls due meanwhile. Returns the number of jobs started.
+   */
   async tick(): Promise<number> {
     if (this.ticking) return 0;
     this.ticking = true;
     try {
       this.lastTickAt = this.clock.now();
+      await this.renewOwnLeases();
       await this.reclaimExpiredLeases();
       const free = this.opts.maxConcurrent - this.running;
       if (free <= 0) return 0;
       const jobs = await this.claimDue(Math.min(free, this.opts.batchSize));
-      await Promise.all(jobs.map((j) => this.runJob(j)));
+      for (const job of jobs) {
+        this.running++;
+        const p = this.runJob(job)
+          .catch((err: unknown) => this.logger.error({ err, jobId: job.id }, 'job runner crashed'))
+          .finally(() => {
+            this.running--;
+            this.inflight.delete(job.id);
+          });
+        this.inflight.set(job.id, p);
+      }
       return jobs.length;
     } catch (err) {
       this.logger.error({ err }, 'job worker tick failed');
@@ -176,6 +201,31 @@ export class JobQueue {
     } finally {
       this.ticking = false;
     }
+  }
+
+  /** Wait for every job this worker has started. */
+  async drain(): Promise<void> {
+    while (this.inflight.size) await Promise.all([...this.inflight.values()]);
+  }
+
+  /** Tick and wait for the started jobs (tests, CLI). */
+  async runDue(): Promise<number> {
+    const n = await this.tick();
+    await this.drain();
+    return n;
+  }
+
+  /** Long-running jobs keep their lease, so no other worker or later boot runs them twice. */
+  private async renewOwnLeases(): Promise<void> {
+    if (!this.inflight.size) return;
+    const until = new Date(this.clock.now().getTime() + this.opts.leaseMs).toISOString();
+    await this.db
+      .updateTable('scheduled_jobs')
+      .set({ locked_until: until })
+      .where('status', '=', 'running')
+      .where('locked_by', '=', this.opts.workerId)
+      .where('id', 'in', [...this.inflight.keys()])
+      .execute();
   }
 
   private async reclaimExpiredLeases(): Promise<void> {
@@ -230,12 +280,19 @@ export class JobQueue {
       await this.finish(job, 'failed', `no handler for ${job.kind}`);
       return;
     }
-    this.running++;
     let outcome: JobOutcome;
+    const timeoutMs = handler.timeoutMs ?? 10 * 60_000;
     try {
-      outcome = await this.gate.runGuarded(`job:${job.kind}#${job.id}`, handler.category, (signal) =>
-        handler.handle({ job, payload: JSON.parse(job.payload), signal, now: this.clock.now() }),
-      );
+      outcome = await this.gate.runGuarded(`job:${job.kind}#${job.id}`, handler.category, (gateSignal) => {
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(new JobTimeoutError(timeoutMs)), timeoutMs);
+        timer.unref();
+        const signal = AbortSignal.any([gateSignal, timeout.signal]);
+        const work = handler.handle({ job, payload: JSON.parse(job.payload), signal, now: this.clock.now() });
+        // Cooperative handlers stop on `signal`; this race also frees the slot for ones that don't.
+        const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+        return Promise.race([work, aborted]).finally(() => clearTimeout(timer));
+      });
     } catch (err) {
       if (err instanceof ExecutionBlockedError) {
         // Gate closed mid-run: put it back untouched (do not burn an attempt).
@@ -244,12 +301,10 @@ export class JobQueue {
           .set({ status: 'pending', locked_until: null, locked_by: null, attempts: Math.max(0, job.attempts - 1), updated_at: this.clock.now().toISOString() })
           .where('id', '=', job.id)
           .execute();
-        this.running--;
         return;
       }
       outcome = { type: 'retry', error: err instanceof Error ? err.message : String(err) };
     }
-    this.running--;
 
     switch (outcome.type) {
       case 'done':

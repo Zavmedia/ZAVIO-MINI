@@ -448,8 +448,9 @@ export class CommandRouter {
     return { running: '🟢 running', paused: '⏸ paused', killed: '🛑 KILLED' }[this.d.gate.mode];
   }
 
+  /** Call after pausing: whether the gate still lets reminders out. */
   private remindersDuringPause(): boolean {
-    return this.d.gate.canExecute('reminder_delivery') || this.d.gate.mode === 'paused';
+    return this.d.gate.canExecute('reminder_delivery');
   }
 
   // ---------------- fallbacks ----------------

@@ -34,6 +34,16 @@ describe('transcript cleanup (whisper output → parser input)', () => {
     expect(cleanTranscript(' (music) What is next? ')).toBe('What is next');
   });
 
+  it('drops spoken lead-ins ("Hey Zavio, …", "Okay, …") but keeps a bare greeting', () => {
+    expect(cleanTranscript(" Hey Zavio, what's on today?")).toBe("what's on today");
+    expect(cleanTranscript('Hey Savio. Stop everything.')).toBe('Stop everything');
+    expect(cleanTranscript('Zavio, show me my tasks.')).toBe('show me my tasks');
+    expect(cleanTranscript('Okay, so give me the weekly report.')).toBe('so give me the weekly report');
+    expect(cleanTranscript('Hey Zavio.')).toBe('Hey Zavio');
+    expect(cleanTranscript('Okay.')).toBe('Okay');
+    expect(cleanTranscript('Something urgent')).toBe('Something urgent');
+  });
+
   it('never turns speech into a raw slash command', () => {
     expect(cleanTranscript('/kill now')).toBe('kill now');
     expect(cleanTranscript('!kill now')).toBe('kill now');
@@ -76,6 +86,30 @@ describe('voice notes through the router', () => {
     expect([a.title, a.project_id]).toEqual(['call the client', (await app.tasks.findProject('zav'))!.id]);
     expect([b.title, b.project_id]).toEqual(['gym session', (await app.tasks.findProject('life'))!.id]);
     expect([c.title, c.project_id]).toEqual(['call the bank', null]);
+    await app.stop();
+  });
+
+  it('understands everyday spoken phrasings end to end', async () => {
+    const voice = new FakeVoice();
+    const { app } = await appWith(voice);
+    const say = async (raw: string) => {
+      voice.heard = cleanTranscript(raw);
+      return (await voiceNote(app).reply)?.text ?? '';
+    };
+    await say('Hey Zavio, add a task to Bluemantle, fix the login by Friday at 5 p.m.');
+    const t = await app.tasks.get(1);
+    expect([t.title, t.project_id, t.due_at]).toEqual(['fix the login', (await app.tasks.findProject('bluemantle'))!.id, '2026-12-04T11:30:00.000Z']);
+    await say('Add task, call the bank.');
+    expect((await app.tasks.get(2)).title).toBe('call the bank');
+    expect(await say("What's my next task?")).toMatch(/#1/);
+    expect(await say('Mark task number one as done.')).toMatch(/#1/);
+    expect((await app.tasks.get(1)).status).toBe('completed');
+    expect(await say('Task two is done.')).toMatch(/#2/);
+    expect((await app.tasks.get(2)).status).toBe('completed');
+    expect(await say('Okay, give me the weekly report.')).toMatch(/week/i);
+    expect(await say('Zavio, show me my tasks.')).not.toMatch(/didn.t understand|not sure/i);
+    expect(await say('Hey Savio. Stop everything.')).toMatch(/Emergency stop: halt ALL/);
+    expect(app.gate.mode).toBe('running');
     await app.stop();
   });
 

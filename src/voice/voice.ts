@@ -66,6 +66,8 @@ export function cleanTranscript(raw: string): string {
     })
     .replace(/\s+/g, ' ')
     .trim()
+    // Spoken lead-ins: "Hey Zavio, …", "Okay, …", "So, …" (only when a request follows).
+    .replace(/^(?:(?:hey|hi|hello|ok(?:ay)?|so|um+|uh+|please)?[\s,]*(?:zavio|zavvio|savio|xavio)\b|ok(?:ay)?|so|um+|uh+|alright)[\s,.!]+(?=\S)/i, '')
     .replace(/^[/!]+/, '') // speech never becomes a raw slash command (e.g. "/kill now")
     .replace(/[.!?]+$/, '')
     .trim();

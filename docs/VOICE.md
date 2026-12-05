@@ -22,7 +22,8 @@ No cloud API, no AI deciding anything: voice can never do more than typing can.
 | "Add task Bluemantle, fix login due Friday 5 PM" | task in Bluemantle (project before a comma, or after "to"/"for") |
 | "Add task life gym session" | first word that is an exact project short name → that project |
 | "Remind me tomorrow at 10 AM to call the client" | reminder |
-| "Done task number four" · "Start task 12" | task status (spoken numbers 1–20 understood) |
+| "Done task number four" · "Mark task 4 as done" · "Start task 12" | task status (spoken numbers 1–20 understood) |
+| "Hey ZAVIO, …" · "Okay, …" | lead-ins are dropped, the rest is the command |
 | "Weekly report" · "Show my tasks" · "Projects" | reports and lists |
 | "Stop everything" | shows the KILL confirm button (never kills directly from voice) |
 

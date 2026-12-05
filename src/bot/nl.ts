@@ -28,16 +28,17 @@ const RULES: Rule[] = [
   { re: /^(cancel|delete|remove)\s+(reminder\s+)?#?(\d+)$/i, to: (m) => ({ command: 'reminder', args: `cancel ${m[3]}` }) },
 
   // Projects & tasks
-  { re: /^(?:add|new|create)\s+(?:a\s+)?task\s*:?\s+(.+)$/i, to: (m) => ({ command: 'task', args: `add ${m[1]}` }) },
+  { re: /^(?:add|new|create)\s+(?:a\s+)?(?:new\s+)?task\s*[:,]?\s+(.+)$/i, to: (m) => ({ command: 'task', args: `add ${m[1]}` }) },
   { re: /^(?:todo|to do|to-do)\s*:\s*(.+)$/i, to: (m) => ({ command: 'task', args: `add ${m[1]}` }) },
-  { re: /^(?:what('?s| is| should i do)\s+)?next(?:\s+task)?(?:\s+(?:for|in|on)\s+(.+?))?\??$/i, to: (m) => ({ command: 'task', args: `next ${m[2] ?? ''}`.trim() }) },
+  { re: /^(?:what('?s| is| should i do)\s+)?(?:my\s+)?next(?:\s+task)?(?:\s+(?:for|in|on)\s+(.+?))?\??$/i, to: (m) => ({ command: 'task', args: `next ${m[2] ?? ''}`.trim() }) },
   { re: /^(start|begin)\s+task\s+#?(\d+)$/i, to: (m) => ({ command: 'task', args: `start ${m[2]}` }) },
   { re: /^(done|complete|completed|finished|finish)\s+task\s+#?(\d+)$/i, to: (m) => ({ command: 'task', args: `complete ${m[2]}` }) },
+  { re: /^(?:mark\s+)?task\s+#?(\d+)\s+(?:as\s+|is\s+)?(?:done|complete|completed|finished)$/i, to: (m) => ({ command: 'task', args: `complete ${m[1]}` }) },
   { re: /^(cancel|delete|remove)\s+task\s+#?(\d+)$/i, to: (m) => ({ command: 'task', args: `cancel ${m[2]}` }) },
-  { re: /^(?:show\s+|list\s+|my\s+)*(?:open\s+)?tasks(?:\s+(?:for|in|on)\s+(.+?))?\??$/i, to: (m) => ({ command: 'tasks', args: m[1] ?? '' }) },
-  { re: /^(?:show\s+|list\s+|my\s+)*projects\??$/i, to: () => ({ command: 'projects', args: '' }) },
+  { re: /^(?:show\s+|list\s+|me\s+|my\s+|all\s+)*(?:open\s+)?tasks(?:\s+(?:for|in|on)\s+(.+?))?\??$/i, to: (m) => ({ command: 'tasks', args: m[1] ?? '' }) },
+  { re: /^(?:show\s+|list\s+|me\s+|my\s+|all\s+)*projects\??$/i, to: () => ({ command: 'projects', args: '' }) },
   { re: /^(?:show\s+|my\s+)*inbox\??$/i, to: () => ({ command: 'inbox', args: '' }) },
-  { re: /^(daily|morning|evening|weekly)\s+(report|review|agenda)$/i, to: (m) => ({ command: 'report', args: m[1]!.toLowerCase() }) },
+  { re: /^(?:(?:give|show|send)\s+(?:me\s+)?)?(?:the\s+|my\s+)?(daily|morning|evening|weekly)\s+(report|review|agenda)$/i, to: (m) => ({ command: 'report', args: m[1]!.toLowerCase() }) },
 
   // Agenda
   { re: /^(what('?s| is)\s+)?(on\s+)?(for\s+)?(my\s+)?(agenda|plan|schedule)(\s+(for\s+)?today)?\??$/i, to: () => ({ command: 'today', args: '' }) },

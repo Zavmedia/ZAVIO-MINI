@@ -32,7 +32,7 @@ ask the owner for a copy if you need the full text). Architecture and decisions:
 ```bash
 npm ci               # Windows without Visual Studio: npm ci --ignore-scripts
 npm run dev          # loads .env automatically
-npm test             # vitest, ~146 tests, must stay green
+npm test             # vitest, ~148 tests, must stay green
 npm run typecheck
 npm run build && npm start
 ```
@@ -65,7 +65,7 @@ Chat replies never show stack traces (`errorReply` in the router).
 
 | Milestone | State |
 |---|---|
-| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders, M4 projects/tasks/reports | Done, 146 tests, not yet live-tested |
+| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders, M4 projects/tasks/reports | Done, 148 tests, not yet live-tested |
 | M3.5 Oracle VPS go-live | Needs the owner's VPS + rotated tokens (`scripts/install-linux.sh`, `docs/DEPLOYMENT.md`) |
 | **M5 automation engine + approvals (no AI)** | **Next — start here** |
 | M6 ZAV business (leads, follow-ups, manual ledger) | Planned |

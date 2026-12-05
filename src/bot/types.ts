@@ -11,6 +11,18 @@ export interface OutgoingMessage {
   text: string;
   /** Rows of buttons. */
   buttons?: Button[][];
+  /** Spoken version of the reply (OGG/Opus), sent after the text. */
+  voice?: Buffer;
+}
+
+export interface IncomingVoice {
+  platform: Platform;
+  userId: string;
+  chatId: string;
+  /** Size in bytes as reported by the platform, checked before downloading. */
+  sizeBytes?: number;
+  /** Called only after the sender is authorised. */
+  download(): Promise<Buffer>;
 }
 
 export interface IncomingMessage {

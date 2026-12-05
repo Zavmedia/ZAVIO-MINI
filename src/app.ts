@@ -20,6 +20,7 @@ import { ReminderService, REMINDER_JOB } from './reminders/service.js';
 import { CommandRouter } from './bot/router.js';
 import { TaskService, TASK_DUE_JOB } from './tasks/service.js';
 import { ReportService, REPORT_JOB } from './tasks/reports.js';
+import { LocalVoiceEngine, type VoiceEngine } from './voice/voice.js';
 import { TelegramChannel } from './integrations/telegram/telegram.js';
 import { DiscordChannel } from './integrations/discord/discord.js';
 
@@ -69,6 +70,8 @@ export interface CreateAppOptions {
   /** Skip the background worker timer (tests drive queue.tick()). */
   startWorker?: boolean;
   onRestart?: () => void;
+  /** Replace the local speech engine (tests). */
+  voice?: VoiceEngine;
 }
 
 export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
@@ -138,6 +141,24 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   });
   health.register('ai', () => ({ status: 'disabled', detail: 'optional; core engine does not need it (Milestone 9)' }));
 
+  const voice =
+    opts.voice ??
+    new LocalVoiceEngine({
+      ffmpegBin: config.FFMPEG_BIN,
+      whisperBin: config.WHISPER_BIN,
+      ...(config.WHISPER_MODEL ? { whisperModel: config.WHISPER_MODEL } : {}),
+      translate: config.VOICE_TRANSLATE_TO_ENGLISH,
+      maxSeconds: config.VOICE_MAX_SECONDS,
+      threads: config.WHISPER_THREADS,
+      piperBin: config.PIPER_BIN,
+      ...(config.PIPER_MODEL ? { piperModel: config.PIPER_MODEL } : {}),
+    });
+  health.register('voice', () =>
+    voice.canListen
+      ? { status: 'ok', detail: `listening${voice.canSpeak && config.VOICE_REPLIES ? ' + spoken replies' : ''} (local, no cloud)` }
+      : { status: 'disabled', detail: 'WHISPER_MODEL not set — voice notes get a "please type it" reply' },
+  );
+
   let app: App;
   const requestRestart = () => {
     if (opts.onRestart) return opts.onRestart();
@@ -148,6 +169,8 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     auth, audit, gate, health, queue, notifier, reminders, tasks, reports, clock, logger,
     timezone: config.APP_TIMEZONE,
     version: VERSION,
+    voice,
+    voiceReplies: config.VOICE_REPLIES,
     requestRestart,
   });
 

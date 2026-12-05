@@ -26,7 +26,14 @@ const MAX_LEN = 1900; // Discord hard limit is 2000
 /** One payload per part of a long reply; buttons ride on the last part. */
 const payloads = (msg: OutgoingMessage) => {
   const parts = splitText(msg.text, MAX_LEN);
-  return parts.map((content, i) => ({ content, components: i === parts.length - 1 ? toComponents(msg) : [] }));
+  return parts.map((content, i) => {
+    const last = i === parts.length - 1;
+    return {
+      content,
+      components: last ? toComponents(msg) : [],
+      ...(last && msg.voice ? { files: [{ attachment: msg.voice, name: 'zavio-reply.ogg' }] } : {}),
+    };
+  });
 };
 
 export function toComponents(msg: OutgoingMessage): ActionRowBuilder<ButtonBuilder>[] {
@@ -158,6 +165,23 @@ export class DiscordChannel implements NotifyChannel {
     const mentioned = !!me && m.mentions.users.has(me.id);
     if (!isDm && !mentioned) return; // never respond to general server chatter
     if (!this.o.auth.isAllowedDiscordLocation(m.guildId, m.channelId)) return;
+    const audio = m.attachments.find((a) => a.contentType?.startsWith('audio/'));
+    if (audio) {
+      const reply = await this.o.router.handleVoice({
+        platform: 'discord',
+        userId: m.author.id,
+        chatId: m.channelId,
+        sizeBytes: audio.size,
+        download: async () => {
+          if ('sendTyping' in m.channel) await m.channel.sendTyping().catch(() => undefined);
+          const res = await fetch(audio.url, { signal: AbortSignal.timeout(30_000) });
+          if (!res.ok) throw new Error(`discord attachment download failed: HTTP ${res.status}`);
+          return Buffer.from(await res.arrayBuffer());
+        },
+      });
+      if (reply) for (const p of payloads(reply)) await m.reply(p);
+      return;
+    }
     const content = me ? m.content.replace(new RegExp(`<@!?${me.id}>`, 'g'), '').trim() : m.content;
     const reply = await this.o.router.handleMessage({ platform: 'discord', userId: m.author.id, chatId: m.channelId, text: content });
     if (reply) for (const p of payloads(reply)) await m.reply(p);

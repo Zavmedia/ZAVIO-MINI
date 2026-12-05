@@ -1,4 +1,4 @@
-import { Bot, GrammyError, InlineKeyboard, type Context } from 'grammy';
+import { Bot, GrammyError, InlineKeyboard, InputFile, type Context } from 'grammy';
 import type { Logger } from 'pino';
 import type { CommandRouter } from '../../bot/router.js';
 import { splitText, type OutgoingMessage } from '../../bot/types.js';
@@ -66,6 +66,28 @@ export class TelegramChannel implements NotifyChannel {
       if (reply) await this.reply(ctx, reply);
     });
 
+    // Voice notes (hold-to-talk) and audio files, private chats only.
+    this.bot.on(['message:voice', 'message:audio'], async (ctx) => {
+      if (ctx.chat.type !== 'private') return;
+      const media = ctx.message.voice ?? ctx.message.audio!;
+      const reply = await router.handleVoice({
+        platform: 'telegram',
+        userId: String(ctx.from.id),
+        chatId: String(ctx.chat.id),
+        ...(media.file_size ? { sizeBytes: media.file_size } : {}),
+        download: async () => {
+          await ctx.replyWithChatAction('typing').catch(() => undefined);
+          const file = await ctx.getFile();
+          if (!file.file_path) throw new Error('telegram returned no file path');
+          // The URL contains the bot token: never log it.
+          const res = await fetch(`https://api.telegram.org/file/bot${this.o.token}/${file.file_path}`, { signal: AbortSignal.timeout(30_000) });
+          if (!res.ok) throw new Error(`telegram file download failed: HTTP ${res.status}`);
+          return Buffer.from(await res.arrayBuffer());
+        },
+      });
+      if (reply) await this.reply(ctx, reply);
+    });
+
     this.bot.on('callback_query:data', async (ctx) => {
       const reply = await router.handleCallback({
         platform: 'telegram',
@@ -91,6 +113,7 @@ export class TelegramChannel implements NotifyChannel {
     const kb = toKeyboard(msg);
     const parts = splitText(msg.text, MAX_LEN);
     for (const [i, part] of parts.entries()) await ctx.reply(part, kb && i === parts.length - 1 ? { reply_markup: kb } : {});
+    if (msg.voice) await ctx.replyWithVoice(new InputFile(msg.voice, 'zavio.ogg'));
   }
 
   async sendToOwner(msg: OutgoingMessage): Promise<void> {

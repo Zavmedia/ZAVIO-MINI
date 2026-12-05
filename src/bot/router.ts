@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
-import type { IncomingMessage, IncomingCallback, OutgoingMessage, RouterReply, Platform } from './types.js';
+import type { IncomingMessage, IncomingCallback, IncomingVoice, OutgoingMessage, RouterReply, Platform } from './types.js';
+import type { VoiceEngine } from '../voice/voice.js';
 import type { Authorizer } from '../core/auth/authorizer.js';
 import type { AuditLog } from '../core/audit/audit.js';
 import { type ExecutionGate, InvalidTransitionError } from '../core/emergency-stop/execution-gate.js';
@@ -35,6 +36,10 @@ export interface RouterDeps {
   version: string;
   /** Exit the process so the service manager restarts it. Never touches the gate. */
   requestRestart: () => void;
+  /** Local speech engine; absent or unconfigured = voice notes get a "type it" reply. */
+  voice?: VoiceEngine;
+  /** Send a spoken reply to voice notes when text-to-speech is configured. */
+  voiceReplies?: boolean;
   /** Optional AI fallback for free text no rule matched (Milestone 9). Must not be required. */
   aiFallback?: (msg: IncomingMessage) => Promise<OutgoingMessage | null>;
 }
@@ -55,6 +60,9 @@ interface CommandDef {
 }
 
 const text = (t: string, buttons?: OutgoingMessage['buttons']): OutgoingMessage => (buttons ? { text: t, buttons } : { text: t });
+
+/** ~2 minutes of Opus voice is well under this; anything bigger is refused before transcribing. */
+const MAX_VOICE_BYTES = 5 * 1024 * 1024;
 
 /**
  * Platform-neutral command router: authorise → rate-limit → parse → dispatch.
@@ -87,7 +95,47 @@ export class CommandRouter {
     if (!this.limiter.take(`${msg.platform}:${msg.userId}`)) {
       return text('⏳ Slow down — too many commands. Try again in a minute. (/kill always works via the button below.)');
     }
+    return this.dispatch(msg);
+  }
 
+  /**
+   * A voice note: authorise → rate-limit → download → transcribe locally → handle the
+   * transcript exactly like typed text, then optionally speak the reply.
+   */
+  async handleVoice(v: IncomingVoice): Promise<RouterReply> {
+    if (!(await this.authorize(v.platform, v.userId, v.chatId, 'voice'))) {
+      return this.rejectLimiter.take(`${v.platform}:${v.userId}`) ? text('⛔ This is a private assistant.') : null;
+    }
+    if (!this.limiter.take(`${v.platform}:${v.userId}`)) return text('⏳ Slow down — try again in a minute.');
+    const voice = this.d.voice;
+    if (!voice?.canListen) return text('🎙 Voice isn\'t set up on the server yet, so please type it. (Setup: docs/VOICE.md)');
+    if ((v.sizeBytes ?? 0) > MAX_VOICE_BYTES) return text('🎙 That recording is too long. Keep voice notes under 2 minutes.');
+
+    let heard: string;
+    try {
+      const audio = await v.download();
+      if (audio.length > MAX_VOICE_BYTES) return text('🎙 That recording is too long. Keep voice notes under 2 minutes.');
+      heard = await voice.transcribe(audio);
+    } catch (err) {
+      this.d.logger.warn({ err }, 'voice transcription failed');
+      return text('🎙 I couldn\'t process that voice note. Please try again or type it.');
+    }
+    if (!heard) return text('🎙 I couldn\'t hear anything in that. Try again a bit closer to the mic.');
+
+    const reply = await this.dispatch({ platform: v.platform, userId: v.userId, chatId: v.chatId, text: heard });
+    if (!reply) return null;
+    const out: OutgoingMessage = { ...reply, text: `🎙 “${heard}”\n\n${reply.text}` };
+    if (voice.canSpeak && this.d.voiceReplies !== false) {
+      try {
+        out.voice = await voice.speak(reply.text);
+      } catch (err) {
+        this.d.logger.warn({ err }, 'spoken reply failed; sending text only');
+      }
+    }
+    return out;
+  }
+
+  private async dispatch(msg: IncomingMessage): Promise<RouterReply> {
     const raw = msg.text.trim();
     if (!raw) return null;
     const actor = `${msg.platform}:${msg.userId}`;

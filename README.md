@@ -56,6 +56,10 @@ curl -s http://127.0.0.1:8787/status
 npm test
 ```
 
+## Voice control
+
+Hold the mic in Telegram or send a Discord voice message: "add task bluemantle, fix login due friday 5 pm". Speech is turned into text **on your own server** (whisper.cpp; Malayalam/mixed speech translated to English), handled exactly like typing, and answered with text plus an optional spoken reply (Piper). Setup and phrases: [docs/VOICE.md](docs/VOICE.md).
+
 ## Commands
 
 | Script | Purpose |

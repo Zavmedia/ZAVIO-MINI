@@ -16,6 +16,8 @@ known issues, next milestone. Status is updated here as milestones land.
 | 8 | Hardening: encrypted backups to OCI + restore test, independent watchdog, Windows guide | 1 (scripts) | Partially started in M1 |
 | 9 | Optional AI layer & memory: Gemini adapter, structured tool calls, usage budget | 8 | Planned last — needs Gemini key |
 | 10 | Live acceptance on the VPS + runbook | all | Planned |
+| V1 | Voice notes: Telegram + Discord, local whisper.cpp (English + Malayalam → English), optional Piper spoken replies | 4 | ✅ Done (live check needs VPS) |
+| V2 | "Hey ZAVIO" live voice web app (PWA) over Tailscale: wake word, push-to-talk, device pairing. See docs/VOICE.md | V1, 8 | Planned |
 
 Numbering follows `CLAUDE.md` (agreed 2026-12-04): AI moved to the end so nothing depends on it.
 

@@ -70,6 +70,17 @@ export const envSchema = z
     QUIET_HOURS_START: hhmm,
     QUIET_HOURS_END: hhmm,
 
+    // Voice (all local; unset model = that direction is off)
+    FFMPEG_BIN: z.string().default('ffmpeg'),
+    WHISPER_BIN: z.string().default('whisper-cli'),
+    WHISPER_MODEL: optionalSecret,
+    WHISPER_THREADS: z.coerce.number().int().min(1).max(32).default(4),
+    VOICE_TRANSLATE_TO_ENGLISH: bool(true),
+    VOICE_MAX_SECONDS: z.coerce.number().int().min(5).max(600).default(120),
+    PIPER_BIN: z.string().default('piper'),
+    PIPER_MODEL: optionalSecret,
+    VOICE_REPLIES: bool(true),
+
     NOTIFY_PRIMARY: z.enum(['telegram', 'discord']).default('telegram'),
     WORKER_POLL_MS: z.coerce.number().int().min(250).max(60000).default(2000),
     MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(16).default(2),

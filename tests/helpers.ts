@@ -26,6 +26,26 @@ import type { NotifyChannel } from '../src/notify/notifier.js';
 import type { OutgoingMessage, Platform } from '../src/bot/types.js';
 import { createApp } from '../src/app.js';
 import { FakeClock } from '../src/core/time.js';
+import type { VoiceEngine } from '../src/voice/voice.js';
+
+/** Speech engine double: returns a scripted transcript; records what it was asked to speak. */
+export class FakeVoice implements VoiceEngine {
+  heard = '';
+  spoken: string[] = [];
+  failListen = false;
+  failSpeak = false;
+  constructor(readonly canListen = true, readonly canSpeak = true) {}
+  async transcribe(audio: Buffer): Promise<string> {
+    if (this.failListen) throw new Error('whisper crashed');
+    if (!audio.length) throw new Error('empty audio');
+    return this.heard;
+  }
+  async speak(text: string): Promise<Buffer> {
+    if (this.failSpeak) throw new Error('piper crashed');
+    this.spoken.push(text);
+    return Buffer.from('OggS-fake');
+  }
+}
 
 export class FakeChannel implements NotifyChannel {
   sent: OutgoingMessage[] = [];
@@ -54,10 +74,10 @@ export async function testApp(overrides: Record<string, string> = {}, start = ne
   TELEGRAM_ALLOWED_USER_IDS: OWNER_TG,
   DISCORD_ALLOWED_USER_IDS: OWNER_DC,
   ...overrides,
-})) {
+}), voice?: VoiceEngine) {
   const clock = new FakeClock(start);
   const restarts: number[] = [];
-  const app = await createApp({ config, logger: silentLogger, clock, listen: false, connectBots: false, startWorker: false, onRestart: () => restarts.push(1) });
+  const app = await createApp({ config, logger: silentLogger, clock, listen: false, connectBots: false, startWorker: false, onRestart: () => restarts.push(1), ...(voice ? { voice } : {}) });
   const tg = new FakeChannel('telegram');
   const dc = new FakeChannel('discord');
   app.notifier.register(tg);

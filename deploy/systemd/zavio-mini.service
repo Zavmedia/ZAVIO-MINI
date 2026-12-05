@@ -26,7 +26,10 @@ TimeoutStopSec=15
 KillSignal=SIGTERM
 
 # Resource limits — keep it lightweight
-MemoryMax=512M
+# Voice (whisper.cpp) runs as a child process inside this limit; a failed
+# transcription must never stop the service, so OOM kills only the offender.
+MemoryMax=1536M
+OOMPolicy=continue
 TasksMax=128
 
 # Hardening

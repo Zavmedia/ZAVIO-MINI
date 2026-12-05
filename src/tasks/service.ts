@@ -87,14 +87,14 @@ export class TaskService {
   // ---------------- projects ----------------
 
   /** Find by #id, slug or exact name (case-insensitive), else a unique slug/name prefix. */
-  async findProject(ref: string, includeArchived = false): Promise<ProjectRow | undefined> {
+  async findProject(ref: string, includeArchived = false, exactOnly = false): Promise<ProjectRow | undefined> {
     const r = ref.trim().toLowerCase().replace(/^#/, '');
     if (!r) return undefined;
     let q = this.db.selectFrom('projects').selectAll();
     if (!includeArchived) q = q.where('status', '=', 'active');
     const all = await q.execute();
     const exact = all.find((p) => String(p.id) === r || p.slug === r || p.name.toLowerCase() === r);
-    if (exact) return exact;
+    if (exact || exactOnly) return exact;
     const prefix = all.filter((p) => p.slug.startsWith(r) || p.name.toLowerCase().startsWith(r));
     return prefix.length === 1 ? prefix[0] : undefined;
   }

@@ -30,6 +30,26 @@ function idArg(raw: string | undefined): number {
   return id;
 }
 
+/**
+ * Project named without a colon, as speech transcripts (and quick typing) do:
+ * "to ZAV Info Tech, call client" (anything before a comma; prefix match allowed) or
+ * "bluemantle fix login" (first word must be an exact project name/short name).
+ */
+async function spokenProject(tasks: TaskService, title: string): Promise<{ projectId: number; title: string } | null> {
+  const t = title.replace(/^(?:to|for|in|into|under|on)\s+(?:the\s+)?/i, '');
+  const comma = t.match(/^([^,]{1,40}?)(?:\s+project)?\s*,\s*(.+)$/i);
+  if (comma) {
+    const p = await tasks.findProject(comma[1]!);
+    if (p) return { projectId: p.id, title: comma[2]! };
+  }
+  const word = t.match(/^(\S+)\s+(.+)$/);
+  if (word) {
+    const p = await tasks.findProject(word[1]!, false, true);
+    if (p) return { projectId: p.id, title: word[2]! };
+  }
+  return null;
+}
+
 /** Chat commands for projects, tasks and reports. Deterministic; no AI. */
 export function taskCommands(d: TaskCommandDeps): Record<string, TaskCommandDef> {
   const { tasks } = d;
@@ -114,6 +134,9 @@ export function taskCommands(d: TaskCommandDeps): Record<string, TaskCommandDef>
           const p = await tasks.findProject(v.projectRef);
           if (p) projectId = p.id;
           else title = `${v.projectRef}: ${v.title}`; // not a project: keep the colon text in the title
+        } else {
+          const spoken = await spokenProject(tasks, v.title);
+          if (spoken) ({ projectId, title } = spoken);
         }
         const t = await tasks.add({
           title, projectId, actor, kind: v.kind,

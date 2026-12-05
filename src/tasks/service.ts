@@ -54,12 +54,13 @@ export interface TaskServiceOptions {
 }
 
 const isClosed = (t: TaskRow) => CLOSED.includes(t.status);
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Order for "what next": priority, then due date (none last), then id. */
 export function compareTasks(a: TaskRow, b: TaskRow): number {
   return (
     PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
-    (a.due_at ?? '9999') .localeCompare(b.due_at ?? '9999') ||
+    cmp(a.due_at ?? '9999', b.due_at ?? '9999') ||
     a.id - b.id
   );
 }
@@ -125,6 +126,10 @@ export class TaskService {
   }
 
   async archiveProject(id: number, actor: string): Promise<void> {
+    const open = await this.listOpen(id);
+    if (open.length) {
+      throw new TaskError(`This project still has ${open.length} open task(s). Complete, cancel or move them first (/tasks ${id}).`);
+    }
     await this.db.updateTable('projects').set({ status: 'archived', updated_at: this.now() }).where('id', '=', id).execute();
     await this.record(actor, 'project.archive', `project#${id}`);
   }
@@ -171,7 +176,7 @@ export class TaskService {
     return t;
   }
 
-  async add(input: AddTaskInput): Promise<TaskRow> {
+  async add(input: AddTaskInput): Promise<TaskRow & { duplicate?: boolean }> {
     const title = input.title.trim().replace(/\s+/g, ' ').slice(0, 300);
     if (!title) throw new TaskError('What is the task? e.g. /task add bluemantle: fix login due friday 5pm');
     let projectId = input.projectId ?? null;
@@ -180,6 +185,17 @@ export class TaskService {
       if (isClosed(parent)) throw new TaskError(`Parent #${parent.id} is already ${parent.status}.`);
       projectId = parent.project_id; // subtasks always live in their parent's project
     }
+    // A redelivered or double-sent message must not create the same task twice.
+    const recent = await this.db
+      .selectFrom('tasks')
+      .selectAll()
+      .where('title', '=', title)
+      .where('created_by', '=', input.actor)
+      .where('project_id', 'is', projectId)
+      .where('status', 'not in', CLOSED)
+      .where('created_at', '>=', new Date(this.clock.now().getTime() - 2 * 60_000).toISOString())
+      .executeTakeFirst();
+    if (recent) return { ...recent, duplicate: true };
     if (input.estimateHours != null && !(input.estimateHours > 0 && input.estimateHours <= 1000)) {
       throw new TaskError('Estimate must be between 0 and 1000 hours.');
     }
@@ -244,6 +260,19 @@ export class TaskService {
     await this.activity(t, `#${id} "${t.title}": ${t.status} → ${status}${reason ? ` (${reason})` : ''}`, actor);
     await this.record(actor, `task.${status}`, `task#${id}`, { from: t.status, ...(reason ? { reason } : {}) });
     return this.get(id);
+  }
+
+  /** Undo a completion or cancellation: back to planned (or inbox), due alerts rescheduled. */
+  async reopen(id: number, actor: string): Promise<TaskRow> {
+    const t = await this.get(id);
+    if (!isClosed(t)) throw new TaskError(`#${id} is not closed (it's ${t.status.replace(/_/g, ' ')}).`);
+    const status: TaskStatus = t.project_id === null ? 'inbox' : 'planned';
+    await this.db.updateTable('tasks').set({ status, completed_at: null, updated_at: this.now() }).where('id', '=', id).execute();
+    const reopened = await this.get(id);
+    await this.scheduleDue(reopened);
+    await this.activity(t, `#${id} "${t.title}": ${t.status} → reopened`, actor);
+    await this.record(actor, 'task.reopen', `task#${id}`, { from: t.status });
+    return reopened;
   }
 
   /** Move a top-level task (and its subtasks) to a project; inbox tasks become planned. */

@@ -1,7 +1,7 @@
 import { Bot, GrammyError, InlineKeyboard, type Context } from 'grammy';
 import type { Logger } from 'pino';
 import type { CommandRouter } from '../../bot/router.js';
-import type { OutgoingMessage } from '../../bot/types.js';
+import { splitText, type OutgoingMessage } from '../../bot/types.js';
 import type { NotifyChannel } from '../../notify/notifier.js';
 import type { SecretScrubber } from '../../core/logger.js';
 
@@ -17,7 +17,6 @@ export function toKeyboard(msg: OutgoingMessage): InlineKeyboard | undefined {
   return kb;
 }
 
-const clip = (t: string) => (t.length > MAX_LEN ? t.slice(0, MAX_LEN - 20) + '\n…(truncated)' : t);
 
 export interface TelegramOptions {
   token: string;
@@ -90,7 +89,8 @@ export class TelegramChannel implements NotifyChannel {
 
   private async reply(ctx: Context, msg: OutgoingMessage): Promise<void> {
     const kb = toKeyboard(msg);
-    await ctx.reply(clip(msg.text), kb ? { reply_markup: kb } : {});
+    const parts = splitText(msg.text, MAX_LEN);
+    for (const [i, part] of parts.entries()) await ctx.reply(part, kb && i === parts.length - 1 ? { reply_markup: kb } : {});
   }
 
   async sendToOwner(msg: OutgoingMessage): Promise<void> {
@@ -99,7 +99,8 @@ export class TelegramChannel implements NotifyChannel {
     let ok = 0;
     for (const id of this.o.ownerIds) {
       try {
-        await this.bot.api.sendMessage(id, clip(msg.text), kb ? { reply_markup: kb } : {});
+        const parts = splitText(msg.text, MAX_LEN);
+        for (const [i, part] of parts.entries()) await this.bot.api.sendMessage(id, part, kb && i === parts.length - 1 ? { reply_markup: kb } : {});
         ok++;
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));

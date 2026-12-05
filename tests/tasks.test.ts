@@ -136,10 +136,34 @@ describe('projects and tasks via chat', () => {
     const status = await say('/project status client');
     expect(status?.text).toMatch(/\[decision\] use Astro/);
     expect(status?.text).toMatch(/added task #1/);
+    expect((await say('/project archive client-website'))?.text).toMatch(/still has 1 open task/);
+    await say('/task complete 1');
     await say('/project archive client-website');
     expect((await say('/projects'))?.text).not.toMatch(/Client Website/);
     await say('/project restore client-website');
     expect((await say('/projects'))?.text).toMatch(/Client Website/);
+    await app.stop();
+  });
+
+  it('reopens a closed task and brings its due alerts back', async () => {
+    const { say, tap, tg, advance, app } = await testApp();
+    await say('/task add zav: invoice due today 3pm');
+    expect((await tap('task:cxl:1'))?.text).toMatch(/cancelled/); // the Undo / Cancel button
+    expect((await say('/task reopen 1'))?.text).toMatch(/Reopened #1 invoice/);
+    expect((await app.tasks.get(1)).status).toBe('planned');
+    expect((await say('/task reopen 1'))?.text).toMatch(/not closed/);
+    await walk(advance, 3 * HOUR);
+    expect(tg.sent.filter((m) => /invoice/.test(m.text))).toHaveLength(2); // lead + due
+    await app.stop();
+  });
+
+  it('does not create the same task twice from a repeated message, but allows real repeats', async () => {
+    const { say, advance, app } = await testApp();
+    await say('/task add zav: fix login');
+    expect((await say('/task add zav: fix login'))?.text).toMatch(/just added this one/);
+    expect((await say('/task add bluemantle: fix login'))?.text).toMatch(/Added #2 to Bluemantle/); // other project is fine
+    await advance(3 * MIN);
+    expect((await say('/task add zav: fix login'))?.text).toMatch(/Added #3/); // later on purpose: allowed
     await app.stop();
   });
 
@@ -218,6 +242,15 @@ describe('scheduled reports', () => {
     expect(weekly?.text).toMatch(/ZAV Info Tech: 100%/);
     expect(weekly?.text).toMatch(/Bluemantle: no tasks yet/);
     expect(tg.sent.filter((m) => /Morning agenda/.test(m.text))).toHaveLength(2); // Sat + Sun, no duplicates
+    await app.stop();
+  });
+
+  it('holds reports during quiet hours and sends them when quiet hours end', async () => {
+    const { tg, advance, app } = await testApp({ QUIET_HOURS_START: '07:00', QUIET_HOURS_END: '08:45' });
+    await walk(advance, 20 * HOUR); // to Sat 8:24 AM IST: 8:00 report held
+    expect(tg.sent.filter((m) => /Morning agenda/.test(m.text))).toHaveLength(0);
+    await walk(advance, 30 * MIN); // past 8:45
+    expect(tg.sent.filter((m) => /Morning agenda/.test(m.text))).toHaveLength(1);
     await app.stop();
   });
 

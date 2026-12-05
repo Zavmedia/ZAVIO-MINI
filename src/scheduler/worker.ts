@@ -101,15 +101,30 @@ export class JobQueue {
     this.handlers.set(kind, handler);
   }
 
-  /** Insert a job. Returns the job id, or the existing id if the idempotency key was already used. */
+  /**
+   * Insert a job. Returns the existing id if the idempotency key was already used,
+   * except that a *cancelled* job with that key is revived (e.g. a task reopened, or a
+   * reminder moved back to an earlier time) — cancelled work must be schedulable again.
+   */
   async enqueue(input: EnqueueInput): Promise<{ id: number; created: boolean }> {
     const now = this.clock.now().toISOString();
     if (input.idempotencyKey) {
       const existing = await this.db
         .selectFrom('scheduled_jobs')
-        .select('id')
+        .select(['id', 'status'])
         .where('idempotency_key', '=', input.idempotencyKey)
         .executeTakeFirst();
+      if (existing?.status === 'cancelled') {
+        await this.db
+          .updateTable('scheduled_jobs')
+          .set({
+            status: 'pending', payload: JSON.stringify(input.payload ?? {}), run_at: input.runAt.toISOString(),
+            attempts: 0, max_attempts: input.maxAttempts ?? 6, locked_until: null, locked_by: null, last_error: null, updated_at: now,
+          })
+          .where('id', '=', existing.id)
+          .execute();
+        return { id: existing.id, created: true };
+      }
       if (existing) return { id: existing.id, created: false };
     }
     const row = await this.db

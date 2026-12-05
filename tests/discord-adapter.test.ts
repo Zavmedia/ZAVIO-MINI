@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildSlashCommands, toComponents } from '../src/integrations/discord/discord.js';
 import { Authorizer } from '../src/core/auth/authorizer.js';
+import { splitText } from '../src/bot/types.js';
 
 describe('Discord adapter helpers', () => {
   it('builds valid slash commands with a text option where needed', () => {
@@ -10,6 +11,21 @@ describe('Discord adapter helpers', () => {
     ]);
     expect(cmds[0]!.options?.[0]).toMatchObject({ name: 'text', required: true });
     expect(cmds[1]!.options ?? []).toHaveLength(0);
+  });
+
+  it('gives every command that takes arguments a text box (task, project, tasks, report)', () => {
+    const cmds = buildSlashCommands(['task', 'project', 'tasks', 'report', 'inbox'].map((name) => ({ name, description: name })));
+    expect(cmds.map((c) => c.options?.[0]?.required ?? null)).toEqual([true, true, false, false, null]);
+  });
+
+  it('splits text on line breaks within the limit and loses nothing', () => {
+    const text = Array.from({ length: 100 }, (_, i) => `row ${i} ${'y'.repeat(30)}`).join('\n');
+    const parts = splitText(text, 1900);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.length <= 1900)).toBe(true);
+    expect(parts.join('\n')).toBe(text);
+    expect(splitText('short', 1900)).toEqual(['short']);
+    expect(splitText('z'.repeat(5000), 1900).map((p) => p.length)).toEqual([1900, 1900, 1200]); // no line breaks: hard cut
   });
 
   it('maps buttons to components with styles', () => {

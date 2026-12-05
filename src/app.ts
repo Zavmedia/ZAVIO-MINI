@@ -122,7 +122,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     ...(quietHours ? { quietHours } : {}),
   });
   queue.register(TASK_DUE_JOB, tasks.dueJobHandler());
-  const reports = new ReportService(dbh.db, tasks, reminders, queue, notifier, clock, config.APP_TIMEZONE);
+  const reports = new ReportService(dbh.db, tasks, reminders, queue, notifier, clock, config.APP_TIMEZONE, quietHours);
   queue.register(REPORT_JOB, reports.jobHandler());
 
   const health = new HealthRegistry(gate, VERSION);

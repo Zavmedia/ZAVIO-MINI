@@ -154,4 +154,30 @@ describe('reminders end-to-end (fake clock, fake channels)', () => {
     expect(tg.sent[0]!.text).toMatch(/Late by 50m/);
     await app.stop();
   });
+
+  it('still fires after being moved away and back to the original time', async () => {
+    const { say, tg, advance, app } = await testApp();
+    await say('remind me in 30 minutes to call Arun');
+    const original = new Date((await app.reminders.get(1)).due_at);
+    await app.reminders.reschedule(1, new Date(original.getTime() + 60 * MIN), 'test');
+    await app.reminders.reschedule(1, original, 'test'); // same idempotency key as the cancelled job
+    await advance(30 * MIN);
+    expect(tg.sent.filter((m) => /call Arun/.test(m.text))).toHaveLength(1);
+    await advance(2 * 60 * MIN);
+    expect(tg.sent.filter((m) => /call Arun/.test(m.text))).toHaveLength(1); // and only once
+    await app.stop();
+  });
+
+  it('queue: a cancelled job can be enqueued again under the same key; a live one cannot', async () => {
+    const { app } = await testApp();
+    const at = new Date('2026-12-05T00:00:00Z');
+    const a = await app.queue.enqueue({ kind: 'x', payload: { ref: 1 }, runAt: at, idempotencyKey: 'k1' });
+    expect((await app.queue.enqueue({ kind: 'x', payload: { ref: 1 }, runAt: at, idempotencyKey: 'k1' })).created).toBe(false);
+    await app.queue.cancelWhere('x', 'ref', 1);
+    const b = await app.queue.enqueue({ kind: 'x', payload: { ref: 1 }, runAt: at, idempotencyKey: 'k1' });
+    expect(b).toEqual({ id: a.id, created: true });
+    const row = await app.dbh.db.selectFrom('scheduled_jobs').selectAll().where('id', '=', a.id).executeTakeFirstOrThrow();
+    expect(row.status).toBe('pending');
+    await app.stop();
+  });
 });

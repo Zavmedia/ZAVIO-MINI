@@ -122,6 +122,7 @@ export function taskCommands(d: TaskCommandDeps): Record<string, TaskCommandDef>
           ...(v.dueAt ? { dueAt: v.dueAt } : {}),
           ...(v.estimateHours ? { estimateHours: v.estimateHours } : {}),
         });
+        if (t.duplicate) return text(`ℹ️ You just added this one:\n${tasks.describe(t)}`);
         const where = t.project_id ? (await tasks.projectNames()).get(t.project_id) : '📥 Inbox';
         const lines = [`✅ Added #${t.id} to ${where}`, tasks.describe(t)];
         if (v.projectRef && !projectId) lines.push(`ℹ️ No project called "${v.projectRef}", so it went to the inbox. Move it: /task move ${t.id} <project>`);
@@ -152,6 +153,11 @@ export function taskCommands(d: TaskCommandDeps): Record<string, TaskCommandDef>
       case 'delete': {
         const t = await tasks.setStatus(idArg(a), 'cancelled', actor);
         return text(`🗑 Cancelled #${t.id} ${t.title}`);
+      }
+      case 'reopen':
+      case 'undo': {
+        const t = await tasks.reopen(idArg(a), actor);
+        return text(`↩️ Reopened #${t.id} ${t.title}`);
       }
       case 'status':
       case 'set': {
@@ -275,7 +281,7 @@ export function taskCommands(d: TaskCommandDeps): Record<string, TaskCommandDef>
 
 export const TASK_USAGE =
   '/task add [project:] title [due friday 5pm] [!urgent|!high|!low] [~2h] [^parent] [+milestone]\n' +
-  '    /task <id> · start|complete|cancel|unblock <id> · block <id> [reason]\n' +
+  '    /task <id> · start|complete|cancel|reopen|unblock <id> · block <id> [reason]\n' +
   '    /task next [project] · reschedule <id> <when|none> · depends <id> on <id> · move <id> <project> · status <id> <state>';
 
 /** Inline button actions: task:<action>:<id> */

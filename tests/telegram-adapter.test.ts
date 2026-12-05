@@ -84,4 +84,19 @@ describe('Telegram adapter (offline)', () => {
     await expect(ch.sendToOwner({ text: 'x' })).rejects.toThrow(/telegram send failed/);
     await app.stop();
   });
+
+  it('splits long messages instead of truncating; buttons go on the last part', async () => {
+    const { app } = await testApp();
+    const { bot, calls } = offlineBot();
+    const ch = new TelegramChannel({ token: 'x', ownerIds: [OWNER_TG], router: app.router, logger: silentLogger, scrubber: new SecretScrubber(), bot });
+    const lines = Array.from({ length: 200 }, (_, i) => `line ${i} ${'x'.repeat(40)}`);
+    await ch.sendToOwner({ text: lines.join('\n'), buttons: [[{ label: 'OK', data: 'ctl:nop' }]] });
+    const sent = calls.filter((c) => c.method === 'sendMessage');
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent.every((c) => (c.payload.text as string).length <= 4096)).toBe(true);
+    expect(sent.map((c) => c.payload.text).join('\n')).toBe(lines.join('\n')); // nothing lost
+    expect(sent.at(-1)!.payload.reply_markup).toBeDefined();
+    expect(sent[0]!.payload.reply_markup).toBeUndefined();
+    await app.stop();
+  });
 });

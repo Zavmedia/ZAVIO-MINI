@@ -31,7 +31,7 @@ tasks, ZAV Info Tech follow-ups and approved work automations, and it has a pers
   - Subtasks (`^12`), milestones (`+milestone`), dependencies (`/task depends 5 on 3`), loop detection.
   - `/task next` picks the next workable task: priority, then due date, then id; skips blocked work, unmet dependencies and parents with open subtasks.
   - Progress = estimate hours of completed leaf tasks ÷ all non-cancelled leaf tasks (1 h if no estimate; milestones excluded).
-  - Due alerts 1 h before and at the due time, with Done / Tomorrow / Cancel buttons.
+  - Due alerts 1 h before and at the due time, with Done / Tomorrow / Cancel buttons. `/task reopen <id>` undoes a done/cancel.
   - Morning agenda (8 AM), evening review (8 PM) and weekly report (Sunday 7 PM), built only from real data. A report more than 2 h late is skipped.
 
 - Typed, validated configuration. The service refuses to start with an unsafe config, such as a bot token with no allowlist.

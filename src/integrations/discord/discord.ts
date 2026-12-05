@@ -16,14 +16,18 @@ import {
 } from 'discord.js';
 import type { Logger } from 'pino';
 import type { CommandRouter } from '../../bot/router.js';
-import type { OutgoingMessage } from '../../bot/types.js';
+import { splitText, type OutgoingMessage } from '../../bot/types.js';
 import type { NotifyChannel } from '../../notify/notifier.js';
 import type { Authorizer } from '../../core/auth/authorizer.js';
 import type { SecretScrubber } from '../../core/logger.js';
 
 const MAX_LEN = 1900; // Discord hard limit is 2000
 
-const clip = (t: string) => (t.length > MAX_LEN ? t.slice(0, MAX_LEN - 20) + '\n…(truncated)' : t);
+/** One payload per part of a long reply; buttons ride on the last part. */
+const payloads = (msg: OutgoingMessage) => {
+  const parts = splitText(msg.text, MAX_LEN);
+  return parts.map((content, i) => ({ content, components: i === parts.length - 1 ? toComponents(msg) : [] }));
+};
 
 export function toComponents(msg: OutgoingMessage): ActionRowBuilder<ButtonBuilder>[] {
   return (msg.buttons ?? []).slice(0, 5).map((row) =>
@@ -39,13 +43,14 @@ export function toComponents(msg: OutgoingMessage): ActionRowBuilder<ButtonBuild
 }
 
 /** Commands that take free text get a single optional "text" option. */
-const TAKES_TEXT = new Set(['remind', 'reminder', 'logs', 'kill']);
+const TAKES_TEXT = new Set(['remind', 'reminder', 'logs', 'kill', 'task', 'tasks', 'project', 'report']);
+const NEEDS_TEXT = new Set(['remind', 'task', 'project']);
 
 export function buildSlashCommands(menu: Array<{ name: string; description: string }>) {
   return menu.map((c) => {
     const b = new SlashCommandBuilder().setName(c.name).setDescription(c.description.slice(0, 100) || c.name);
     if (TAKES_TEXT.has(c.name)) {
-      b.addStringOption((o) => o.setName('text').setDescription('Details, e.g. "tomorrow 10am call client"').setRequired(c.name === 'remind'));
+      b.addStringOption((o) => o.setName('text').setDescription('Details, e.g. "tomorrow 10am call client"').setRequired(NEEDS_TEXT.has(c.name)));
     }
     return b.toJSON();
   });
@@ -129,7 +134,9 @@ export class DiscordChannel implements NotifyChannel {
         await i.reply({ content: '…', flags: MessageFlags.Ephemeral });
         return;
       }
-      await i.reply({ content: clip(reply.text), components: toComponents(reply) });
+      const [first, ...more] = payloads(reply);
+      await i.reply(first!);
+      for (const p of more) await i.followUp(p);
       return;
     }
     if (i.isButton()) {
@@ -140,7 +147,7 @@ export class DiscordChannel implements NotifyChannel {
       }
       // Replace the buttons on the original message, then answer.
       await i.update({ components: [] }).catch(() => undefined);
-      await i.followUp({ content: clip(reply.text), components: toComponents(reply) });
+      for (const p of payloads(reply)) await i.followUp(p);
     }
   }
 
@@ -153,15 +160,15 @@ export class DiscordChannel implements NotifyChannel {
     if (!this.o.auth.isAllowedDiscordLocation(m.guildId, m.channelId)) return;
     const content = me ? m.content.replace(new RegExp(`<@!?${me.id}>`, 'g'), '').trim() : m.content;
     const reply = await this.o.router.handleMessage({ platform: 'discord', userId: m.author.id, chatId: m.channelId, text: content });
-    if (reply) await m.reply({ content: clip(reply.text), components: toComponents(reply) });
+    if (reply) for (const p of payloads(reply)) await m.reply(p);
   }
 
   async sendToOwner(msg: OutgoingMessage): Promise<void> {
-    const payload = { content: clip(msg.text), components: toComponents(msg) };
+    const all = payloads(msg);
     if (this.o.controlChannelId) {
       const ch = await this.client.channels.fetch(this.o.controlChannelId);
       if (ch?.isSendable()) {
-        await ch.send(payload);
+        for (const p of all) await ch.send(p);
         return;
       }
     }
@@ -170,7 +177,7 @@ export class DiscordChannel implements NotifyChannel {
     for (const id of this.o.ownerIds) {
       try {
         const user = await this.client.users.fetch(id);
-        await user.send(payload);
+        for (const p of all) await user.send(p);
         ok++;
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));

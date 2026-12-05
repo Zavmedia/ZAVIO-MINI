@@ -4,7 +4,7 @@ import type { JobQueue, JobHandler, JobContext, JobOutcome } from '../scheduler/
 import type { Notifier } from '../notify/notifier.js';
 import type { ReminderService } from '../reminders/service.js';
 import { firstOccurrence, nextOccurrence, type Recurrence } from '../reminders/recurrence.js';
-import { type Clock, fmtLocal } from '../core/time.js';
+import { type Clock, type QuietHours, fmtLocal, inQuietHours, quietHoursEnd } from '../core/time.js';
 import type { TaskService } from './service.js';
 
 export const REPORT_JOB = 'report.send';
@@ -38,6 +38,7 @@ export class ReportService {
     private readonly notifier: Notifier,
     private readonly clock: Clock,
     private readonly timezone: string,
+    private readonly quietHours?: QuietHours,
   ) {}
 
   /** Make sure each report has one pending job. Safe to call on every start. */
@@ -71,6 +72,9 @@ export class ReportService {
     // Schedule the next one first (idempotent), so a send failure never breaks the chain.
     await this.enqueue(p.type, nextOccurrence(REPORT_SCHEDULE[p.type], at, ctx.now, this.timezone));
     if (ctx.now.getTime() - at.getTime() > MAX_LATE_MS) return { type: 'done' };
+    if (this.quietHours && inQuietHours(ctx.now, this.timezone, this.quietHours)) {
+      return { type: 'defer', until: quietHoursEnd(ctx.now, this.timezone, this.quietHours), reason: 'quiet hours' };
+    }
     try {
       await this.notifier.send({ text: await this.build(p.type) });
     } catch (err) {

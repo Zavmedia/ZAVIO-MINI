@@ -29,5 +29,22 @@ export interface IncomingCallback {
   data: string;
 }
 
+/**
+ * Split text into parts of at most `max` chars, preferring line breaks, so long
+ * replies are sent as several messages instead of being cut off.
+ */
+export function splitText(text: string, max: number): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf('\n', max);
+    if (cut < max / 2) cut = max; // no good line break: hard cut
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut).replace(/^\n/, '');
+  }
+  parts.push(rest);
+  return parts;
+}
+
 /** Router result. `null` means "send nothing" (e.g. rate-limited silently). */
 export type RouterReply = OutgoingMessage | null;

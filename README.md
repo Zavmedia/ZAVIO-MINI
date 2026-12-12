@@ -5,7 +5,7 @@ control it from your phone through Telegram and Discord. It handles reminders, p
 tasks, ZAV Info Tech follow-ups and approved work automations, and it has a persistent emergency stop.
 
 > **Status:** Milestones 1–4 done: core service, Telegram + Discord control, reminders, and
-> projects/tasks/reports. Automations + approvals (M5), ZAV business (M6), dev tools (M7),
+> projects/tasks/reports. Plus voice notes and a web/phone app. Automations + approvals (M5), ZAV business (M6), dev tools (M7),
 > hardening (M8) and the optional AI layer (M9, last) come next.
 > See [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 >
@@ -55,6 +55,10 @@ npm run dev        # starts with tsx watch
 curl -s http://127.0.0.1:8787/status
 npm test
 ```
+
+## Web & phone app
+
+ZAVIO serves its own app: Today, Tasks, Reminders, Chat (with push-to-talk) and Pause / Resume / Emergency stop. It works in any browser and installs on a phone like a normal app. It listens on localhost only. Send `/pair` in Telegram to get a one-time code, then open http://localhost:8788. For your phone, use Tailscale (a private network, nothing exposed to the internet): [docs/WEB_APP.md](docs/WEB_APP.md).
 
 ## Voice control
 

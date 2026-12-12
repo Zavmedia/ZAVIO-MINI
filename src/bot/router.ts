@@ -1,7 +1,9 @@
+import { DateTime } from 'luxon';
 import type { Logger } from 'pino';
 import type { IncomingMessage, IncomingCallback, IncomingVoice, OutgoingMessage, RouterReply, Platform } from './types.js';
 import type { VoiceEngine } from '../voice/voice.js';
 import type { Authorizer } from '../core/auth/authorizer.js';
+import type { DeviceService } from '../web/devices.js';
 import type { AuditLog } from '../core/audit/audit.js';
 import { type ExecutionGate, InvalidTransitionError } from '../core/emergency-stop/execution-gate.js';
 import type { HealthRegistry } from '../observability/health.js';
@@ -40,6 +42,10 @@ export interface RouterDeps {
   voice?: VoiceEngine;
   /** Send a spoken reply to voice notes when text-to-speech is configured. */
   voiceReplies?: boolean;
+  /** Paired web/phone-app devices; absent = /pair and /devices say the app is off. */
+  devices?: DeviceService;
+  /** Address the app is served on, shown with the pairing code. */
+  webUrl?: string;
   /** Optional AI fallback for free text no rule matched (Milestone 9). Must not be required. */
   aiFallback?: (msg: IncomingMessage) => Promise<OutgoingMessage | null>;
 }
@@ -251,6 +257,33 @@ export class CommandRouter {
         usage: '/remind tomorrow 10am call the client',
         section: 'Reminders',
         run: async ({ args, actor }) => this.createReminder(args, actor),
+      },
+      pair: {
+        summary: 'Pair the web / phone app (one-time code)',
+        section: 'Control',
+        run: async ({ msg, actor }) => {
+          if (!d.devices) return text('The web app is turned off on the server (WEB_ENABLED=false).');
+          if (msg.platform === 'web') return text('This device is already paired.');
+          const { code } = await d.devices.createCode(actor);
+          return text(`📱 Pairing code: ${code}\nType it into the ZAVIO app${d.webUrl ? ` (${d.webUrl})` : ''} within 10 minutes. It works once.`);
+        },
+      },
+      devices: {
+        summary: 'List paired app devices · /devices revoke <id>',
+        usage: '/devices · /devices revoke 2',
+        section: 'Control',
+        run: async ({ actor, args }) => {
+          if (!d.devices) return text('The web app is turned off on the server (WEB_ENABLED=false).');
+          const m = args.match(/^(?:revoke|remove|unpair)\s+#?(\d+)$/i);
+          if (m) {
+            const r = await d.devices.revoke(Number(m[1]), actor);
+            return text(r ? `🔒 Device #${r.id} (${r.name}) can no longer use ZAVIO.` : `No active device #${m[1]}.`);
+          }
+          const list = await d.devices.list();
+          if (!list.length) return text('No paired devices. Send /pair to add one.');
+          const fmt = (iso: string | null) => (iso ? DateTime.fromISO(iso).setZone(d.timezone).toFormat('d LLL, HH:mm') : 'never');
+          return text('📱 Paired devices\n\n' + list.map((x) => `#${x.id} ${x.name} · paired ${fmt(x.created_at)} · last seen ${fmt(x.last_seen_at)}`).join('\n') + '\n\nRemove one: /devices revoke <id>');
+        },
       },
       reminders: {
         summary: 'List open reminders',

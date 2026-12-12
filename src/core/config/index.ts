@@ -15,6 +15,13 @@ const idList = z
     message: 'must be a comma-separated list of numeric IDs',
   });
 
+const isLoopback = (h: string) => h === '127.0.0.1' || h === '::1' || h === 'localhost';
+/** Tailscale hands out addresses from the CGNAT block 100.64.0.0/10 (100.64.x.x - 100.127.x.x). */
+export const isTailscaleIp = (h: string) => {
+  const m = h.match(/^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127 && Number(m[2]) <= 255 && Number(m[3]) <= 255;
+};
+
 const bool = (def: boolean) =>
   z
     .enum(['true', 'false', '1', '0', 'yes', 'no'])
@@ -47,6 +54,13 @@ export const envSchema = z
 
     HEALTH_HOST: z.string().default('127.0.0.1'),
     HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(8787),
+    // Web / phone app (PWA). Loopback by default; reach it from a phone through Tailscale
+    // (`tailscale serve`), or bind to this machine's Tailscale 100.x address. Never a public port.
+    WEB_ENABLED: bool(true),
+    WEB_HOST: z.string().default('127.0.0.1'),
+    WEB_PORT: z.coerce.number().int().min(0).max(65535).default(8788),
+    /** Address shown with /pair codes, e.g. https://zavio.your-tailnet.ts.net */
+    WEB_PUBLIC_URL: z.string().optional(),
 
     GEMINI_API_KEY: optionalSecret,
     GEMINI_MODEL: z.string().default('gemini-3.5-flash'),
@@ -101,6 +115,13 @@ export const envSchema = z
         code: 'custom',
         path: ['DISCORD_ALLOWED_USER_IDS'],
         message: 'required when DISCORD_BOT_TOKEN is set',
+      });
+    }
+    if (!isLoopback(env.WEB_HOST) && !isTailscaleIp(env.WEB_HOST)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEB_HOST'],
+        message: 'web app must bind to localhost or a Tailscale 100.64.0.0/10 address (never a public interface)',
       });
     }
     if (env.HEALTH_HOST !== '127.0.0.1' && env.HEALTH_HOST !== '::1' && env.HEALTH_HOST !== 'localhost') {

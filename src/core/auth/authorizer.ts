@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '../../persistence/schema.js';
 import type { AppConfig } from '../config/index.js';
-import type { Platform } from '../../bot/types.js';
+import type { ChatPlatform, Platform } from '../../bot/types.js';
 import { nowIso } from '../../persistence/db.js';
 
 /**
@@ -10,7 +10,9 @@ import { nowIso } from '../../persistence/db.js';
  * message text are never consulted.
  */
 export class Authorizer {
-  private readonly allowed: Record<Platform, Set<string>>;
+  private readonly allowed: Record<ChatPlatform, Set<string>>;
+  /** Paired web/phone-app devices (ids), kept in sync by DeviceService. */
+  private webDevices = new Set<string>();
   private readonly discordGuilds: Set<string>;
   private readonly discordChannels: Set<string>;
 
@@ -24,7 +26,13 @@ export class Authorizer {
   }
 
   isAllowedUser(platform: Platform, userId: string): boolean {
+    if (platform === 'web') return this.webDevices.has(userId);
     return this.allowed[platform].has(userId);
+  }
+
+  /** Replace the set of paired, unrevoked web devices. */
+  setWebDevices(ids: Iterable<string>): void {
+    this.webDevices = new Set(ids);
   }
 
   /**
@@ -38,7 +46,7 @@ export class Authorizer {
     return true;
   }
 
-  ownerIds(platform: Platform): string[] {
+  ownerIds(platform: ChatPlatform): string[] {
     return [...this.allowed[platform]];
   }
 

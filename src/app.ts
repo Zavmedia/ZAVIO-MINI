@@ -12,6 +12,8 @@ import { AuditLog } from './core/audit/audit.js';
 import { ExecutionGate, GateWatcher } from './core/emergency-stop/execution-gate.js';
 import { HealthRegistry, databaseCheck, diskCheck, memoryCheck, executionModeCheck } from './observability/health.js';
 import { buildHealthServer } from './api/server.js';
+import { buildWebServer } from './web/server.js';
+import { DeviceService } from './web/devices.js';
 import { systemClock, type Clock } from './core/time.js';
 import { Authorizer } from './core/auth/authorizer.js';
 import { Notifier } from './notify/notifier.js';
@@ -53,6 +55,9 @@ export interface App {
   tasks: TaskService;
   reports: ReportService;
   router: CommandRouter;
+  devices: DeviceService;
+  /** Web / phone app server (absent when WEB_ENABLED=false). */
+  web?: FastifyInstance;
   telegram?: TelegramChannel;
   discord?: DiscordChannel;
   start(): Promise<void>;
@@ -165,6 +170,8 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     void app.stop('restart requested').finally(() => process.exit(RESTART_EXIT_CODE));
   };
 
+  const devices = new DeviceService(dbh.db, auth, audit, clock);
+  const webUrl = config.WEB_PUBLIC_URL ?? `http://${config.WEB_HOST === '::1' ? '[::1]' : config.WEB_HOST}:${config.WEB_PORT}`;
   const router = new CommandRouter({
     auth, audit, gate, health, queue, notifier, reminders, tasks, reports, clock, logger,
     timezone: config.APP_TIMEZONE,
@@ -172,6 +179,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     voice,
     voiceReplies: config.VOICE_REPLIES,
     requestRestart,
+    ...(config.WEB_ENABLED ? { devices, webUrl } : {}),
   });
 
   let telegram: TelegramChannel | undefined;
@@ -208,10 +216,15 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   }
 
   const server = buildHealthServer(health);
+  const web = config.WEB_ENABLED
+    ? buildWebServer({ router, devices, gate, health, tasks, reminders, clock, logger, version: VERSION, ...(voice ? { voice } : {}) })
+    : undefined;
+  health.register('web', () => (web ? { status: 'ok', detail: webUrl } : { status: 'disabled', detail: 'WEB_ENABLED=false' }));
   let stopped = false;
 
   app = {
-    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, tasks, reports, router,
+    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, tasks, reports, router, devices,
+    ...(web ? { web } : {}),
     ...(telegram ? { telegram } : {}),
     ...(discord ? { discord } : {}),
 
@@ -219,6 +232,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       const boot = await gate.boot();
       watcher.start();
       await auth.syncToDatabase(dbh.db, config.APP_TIMEZONE);
+      await devices.init();
       await reports.ensureScheduled();
       await audit.record({
         actorType: 'system',
@@ -229,6 +243,10 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       if (opts.listen !== false) {
         await server.listen({ host: config.HEALTH_HOST, port: config.HEALTH_PORT });
         logger.info({ host: config.HEALTH_HOST, port: config.HEALTH_PORT }, 'health server listening');
+        if (web) {
+          await web.listen({ host: config.WEB_HOST, port: config.WEB_PORT });
+          logger.info({ url: webUrl }, 'web app listening');
+        }
       }
       if (opts.startWorker !== false) queue.start();
 
@@ -259,6 +277,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       watcher.stop();
       await Promise.allSettled([telegram?.stop(), discord?.stop()]);
       await server.close().catch(() => undefined);
+      await web?.close().catch(() => undefined);
       await audit.record({ actorType: 'system', action: 'service.stop', outcome: 'success', details: { reason } }).catch(() => undefined);
       await gate.markCleanShutdown();
       await dbh.close();

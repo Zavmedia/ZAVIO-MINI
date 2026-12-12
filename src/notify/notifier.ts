@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import type { OutgoingMessage, Platform } from '../bot/types.js';
+import type { OutgoingMessage, ChatPlatform as Platform } from '../bot/types.js';
 
 export interface NotifyChannel {
   readonly name: Platform;

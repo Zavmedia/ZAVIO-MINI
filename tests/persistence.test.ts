@@ -17,9 +17,9 @@ afterEach(async () => {
 describe('migrations', () => {
   it('creates the core schema and is idempotent', async () => {
     dbh = openDatabase(path.join(tmpDir(), 'm.db'));
-    expect(await pendingMigrations(dbh.db)).toEqual(['0001_core', '0002_reminders', '0003_projects']);
+    expect(await pendingMigrations(dbh.db)).toEqual(['0001_core', '0002_reminders', '0003_projects', '0004_devices']);
     const first = await migrateToLatest(dbh.db);
-    expect(first.applied).toEqual(['0001_core', '0002_reminders', '0003_projects']);
+    expect(first.applied).toEqual(['0001_core', '0002_reminders', '0003_projects', '0004_devices']);
     const second = await migrateToLatest(dbh.db);
     expect(second.applied).toEqual([]);
     const tables = (await dbh.db.introspection.getTables()).map((t) => t.name);

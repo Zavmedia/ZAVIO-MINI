@@ -102,7 +102,19 @@ export interface Database {
   tasks: TasksTable;
   task_dependencies: TaskDependenciesTable;
   project_notes: ProjectNotesTable;
+  devices: DevicesTable;
 }
+
+export interface DevicesTable {
+  id: Generated<number>;
+  name: string;
+  token_hash: string;
+  paired_by: string;
+  created_at: IsoTime;
+  last_seen_at: IsoTime | null;
+  revoked_at: IsoTime | null;
+}
+export type DeviceRow = Selectable<DevicesTable>;
 
 export type TaskStatus =
   | 'inbox' | 'planned' | 'ready' | 'in_progress' | 'waiting_for_user' | 'blocked' | 'in_review' | 'completed' | 'cancelled';

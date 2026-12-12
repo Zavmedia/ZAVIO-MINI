@@ -21,7 +21,8 @@ ask the owner for a copy if you need the full text). Architecture and decisions:
    fallback, built last (M9). The owner said explicitly: do not use the API keys yet.
 2. Emergency stop state lives in SQLite (`service_state`) and must survive restarts/crashes.
    `/kill` and `/recover` never go through AI. Crash → boot paused.
-3. Authorise by numeric platform user ID only. Reject before parsing anything.
+3. Authorise by numeric platform user ID only. Reject before parsing anything. The web app is the
+   one other identity: a device paired via `/pair` (one-time code from an authorised chat), key stored hashed.
 4. Level-2 actions (client messages, deploys, deletions, credentials, money) need approval
    bound to the exact payload (M5). No trading or payments, ever. No general shell tool.
 5. Never commit `.env`, tokens, `*.db`, logs or backups. The owner's bot tokens were pasted
@@ -32,7 +33,7 @@ ask the owner for a copy if you need the full text). Architecture and decisions:
 ```bash
 npm ci               # Windows without Visual Studio: npm ci --ignore-scripts
 npm run dev          # loads .env automatically
-npm test             # vitest, ~148 tests, must stay green
+npm test             # vitest, ~165 tests, must stay green
 npm run typecheck
 npm run build && npm start
 ```
@@ -53,6 +54,7 @@ npm run build && npm start
 | `src/reminders/` | chrono-node parser, recurrence engine, ReminderService (job kind `reminder.fire`) |
 | `src/tasks/` | TaskService (projects, tasks, deps, progress, due alerts `task.due`), ReportService (`report.send`), parser, chat commands |
 | `src/voice/` | Local speech engine: ffmpeg + whisper.cpp (in), Piper (out); transcript cleanup. Router `handleVoice` authorises before download |
+| `src/web/` + `web/` | Web / phone app (PWA): `server.ts` API + static files (read once at start), `devices.ts` pairing (`/pair`, `/devices`). No framework; strict CSP. See `docs/WEB_APP.md` |
 | `src/integrations/telegram|discord/` | grammY (private chats only) and discord.js (slash, DMs, mentions) adapters |
 | `tests/helpers.ts` | `testApp()` = full app with FakeClock + fake channels; `say()`, `tap()`, `advance()` |
 
@@ -65,7 +67,7 @@ Chat replies never show stack traces (`errorReply` in the router).
 
 | Milestone | State |
 |---|---|
-| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders, M4 projects/tasks/reports | Done, 148 tests, not yet live-tested |
+| M0 docs, M1 core, M2 Telegram/Discord control, M3 reminders, M4 projects/tasks/reports | Done, 165 tests; Telegram + Discord live-tested on the owner's PC 2026-12-12 |
 | M3.5 Oracle VPS go-live | Needs the owner's VPS + rotated tokens (`scripts/install-linux.sh`, `docs/DEPLOYMENT.md`) |
 | **M5 automation engine + approvals (no AI)** | **Next — start here** |
 | M6 ZAV business (leads, follow-ups, manual ledger) | Planned |
@@ -73,7 +75,8 @@ Chat replies never show stack traces (`errorReply` in the router).
 | M8 hardening (encrypted backups to OCI, independent watchdog, Windows) | Planned |
 | M9 optional Gemini layer + memory | Planned, last |
 | V1 voice notes (Telegram/Discord, local whisper.cpp + Piper) | Done, offline-tested; install with `scripts/install-voice-linux.sh` |
-| V2 "Hey ZAVIO" live voice PWA over Tailscale | Planned (docs/VOICE.md) |
+| W1 web + phone app (PWA: Today, Tasks, Reminders, Chat, controls, device pairing) | Done, tested in browser (desktop + 375 px phone); reach from phone via Tailscale (`docs/WEB_APP.md`) |
+| V2 wake word / live voice in the app | Planned (docs/VOICE.md); push-to-talk already in the app |
 | M10 live acceptance + runbook | Planned |
 
 GitHub `Zavmedia/ZAVIO-MINI` was empty when the work started; push the existing commits from here.
@@ -105,4 +108,7 @@ GitHub `Zavmedia/ZAVIO-MINI` was empty when the work started; push the existing 
 `.claude/skills/` holds reviewed third-party skills (see `SOURCES.md`). Useful here:
 `ponytail`, `ponytail-review` (review a change), `ponytail-audit` (whole repo),
 `skill-inspector` (vet new skills). The animation/UI skills don't apply to this repo.
-`.claude/launch.json` (printflow-dev, Vite) belongs to another project — safe to delete.
+Design skills for the app (vetted 2026-12-12, provenance in `SOURCES.md`): `mobile-native`,
+`web-design-guidelines`, `android-design-guidelines`, `mobile-taste` (+ its `_shared/` tells list),
+`emil-design-eng`, `fix-layout-shift`, `interrupt-ui`, `break-ui`.
+`.claude/launch.json` has `zavio` (runs the built app on 8788 for the preview pane).

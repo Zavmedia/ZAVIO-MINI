@@ -1,4 +1,7 @@
-export type Platform = 'telegram' | 'discord';
+/** Chat apps that can also receive notifications. */
+export type ChatPlatform = 'telegram' | 'discord';
+/** Where a request came from: a chat app, or a paired device using the web/phone app. */
+export type Platform = ChatPlatform | 'web';
 
 export interface Button {
   label: string;

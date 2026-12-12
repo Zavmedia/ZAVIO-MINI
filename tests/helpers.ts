@@ -23,7 +23,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
 }
 
 import type { NotifyChannel } from '../src/notify/notifier.js';
-import type { OutgoingMessage, Platform } from '../src/bot/types.js';
+import type { OutgoingMessage, ChatPlatform } from '../src/bot/types.js';
+type Platform = ChatPlatform;
 import { createApp } from '../src/app.js';
 import { FakeClock } from '../src/core/time.js';
 import type { VoiceEngine } from '../src/voice/voice.js';

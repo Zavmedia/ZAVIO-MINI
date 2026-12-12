@@ -123,7 +123,7 @@ svg.i { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor;
 .tabs {
   grid-area: tabs;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--line);
   background: var(--bg);
   padding-bottom: var(--safe-b);
@@ -480,3 +480,15 @@ dialog.sheet[open]::backdrop { background: rgb(0 0 0 / 0.45); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
 }
+
+/* ---------- stats ---------- */
+.stat { align-items: center; }
+.stat .grow { flex: 1; min-width: 0; }
+.stat-num { text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.stat-value { font-weight: 650; font-size: 17px; }
+.stat-change { display: block; font-size: 13px; color: var(--text-2); }
+.stat-change[data-dir="up"] { color: var(--ok); }
+.stat-change[data-dir="down"] { color: var(--danger); }
+.icon-btn[data-busy="true"] svg { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .icon-btn[data-busy="true"] svg { animation: none; opacity: 0.5; } }

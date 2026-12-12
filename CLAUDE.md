@@ -33,7 +33,7 @@ ask the owner for a copy if you need the full text). Architecture and decisions:
 ```bash
 npm ci               # Windows without Visual Studio: npm ci --ignore-scripts
 npm run dev          # loads .env automatically
-npm test             # vitest, ~165 tests, must stay green
+npm test             # vitest, ~180 tests, must stay green
 npm run typecheck
 npm run build && npm start
 ```
@@ -55,6 +55,7 @@ npm run build && npm start
 | `src/tasks/` | TaskService (projects, tasks, deps, progress, due alerts `task.due`), ReportService (`report.send`), parser, chat commands |
 | `src/voice/` | Local speech engine: ffmpeg + whisper.cpp (in), Piper (out); transcript cleanup. Router `handleVoice` authorises before download |
 | `src/web/` + `web/` | Web / phone app (PWA): `server.ts` API + static files (read once at start), `devices.ts` pairing (`/pair`, `/devices`). No framework; strict CSP. See `docs/WEB_APP.md` |
+| `src/stats/` | Stats: `sources.ts` read-only connectors (YouTube OAuth, Play GCS reports, App Store API, custom JSON), `service.ts` daily collect (`stats.collect`, category automation), history in `stat_samples`, report sections, `/stats`, milestone/spike alerts. See `docs/STATS.md` |
 | `src/integrations/telegram|discord/` | grammY (private chats only) and discord.js (slash, DMs, mentions) adapters |
 | `tests/helpers.ts` | `testApp()` = full app with FakeClock + fake channels; `say()`, `tap()`, `advance()` |
 
@@ -76,6 +77,7 @@ Chat replies never show stack traces (`errorReply` in the router).
 | M9 optional Gemini layer + memory | Planned, last |
 | V1 voice notes (Telegram/Discord, local whisper.cpp + Piper) | Done, offline-tested; install with `scripts/install-voice-linux.sh` |
 | W1 web + phone app (PWA: Today, Tasks, Reminders, Chat, controls, device pairing) | Done, tested in browser (desktop + 375 px phone); reach from phone via Tailscale (`docs/WEB_APP.md`) |
+| S1 stats: YouTube analytics, Google Play, App Store, own-app JSON → morning/weekly reports, `/stats`, Stats tab, alerts | Built + tested with fake servers; needs the owner's keys for a live check |
 | V2 wake word / live voice in the app | Planned (docs/VOICE.md); push-to-talk already in the app |
 | M10 live acceptance + runbook | Planned |
 

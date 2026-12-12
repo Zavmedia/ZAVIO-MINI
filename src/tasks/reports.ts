@@ -30,6 +30,13 @@ interface ReportPayload {
  * empty sections say so plainly, nothing is invented.
  */
 export class ReportService {
+  private readonly extras: Array<(type: ReportType) => Promise<string | null>> = [];
+
+  /** Extra sections from other modules (e.g. stats), appended in order. */
+  addSection(fn: (type: ReportType) => Promise<string | null>): void {
+    this.extras.push(fn);
+  }
+
   constructor(
     private readonly db: Kysely<Database>,
     private readonly tasks: TaskService,
@@ -61,9 +68,14 @@ export class ReportService {
   }
 
   async build(type: ReportType): Promise<string> {
-    if (type === 'morning') return this.morning();
-    if (type === 'evening') return this.evening();
-    return this.weekly();
+    const base = type === 'morning' ? await this.morning() : type === 'evening' ? await this.evening() : await this.weekly();
+    const extra: string[] = [];
+    for (const fn of this.extras) {
+      // A broken extra section must never stop the report itself.
+      const s = await fn(type).catch(() => null);
+      if (s) extra.push(s);
+    }
+    return [base, ...extra].join('\n\n');
   }
 
   private async fire(ctx: JobContext): Promise<JobOutcome> {

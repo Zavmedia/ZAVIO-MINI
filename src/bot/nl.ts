@@ -38,6 +38,8 @@ const RULES: Rule[] = [
   { re: /^(?:show\s+|list\s+|me\s+|my\s+|all\s+)*(?:open\s+)?tasks(?:\s+(?:for|in|on)\s+(.+?))?\??$/i, to: (m) => ({ command: 'tasks', args: m[1] ?? '' }) },
   { re: /^(?:show\s+|list\s+|me\s+|my\s+|all\s+)*projects\??$/i, to: () => ({ command: 'projects', args: '' }) },
   { re: /^(?:show\s+|my\s+)*inbox\??$/i, to: () => ({ command: 'inbox', args: '' }) },
+  { re: /^(?:(?:give|show|send)\s+(?:me\s+)?)?(?:the\s+|my\s+)?(?:stats|statistics|numbers|analytics)(?:\s+(?:for\s+)?(?:the\s+)?(week|this week|today))?\??$/i, to: (m) => ({ command: 'stats', args: m[1]?.toLowerCase().includes('week') ? 'week' : '' }) },
+  { re: /^(?:how(?:'?s| is| are)\s+)(?:my\s+)?(?:youtube|channel|apps?|downloads|installs)(?:\s+(?:doing|performing))?\??$/i, to: () => ({ command: 'stats', args: '' }) },
   { re: /^(?:(?:give|show|send)\s+(?:me\s+)?)?(?:the\s+|my\s+)?(daily|morning|evening|weekly)\s+(report|review|agenda)$/i, to: (m) => ({ command: 'report', args: m[1]!.toLowerCase() }) },
 
   // Agenda

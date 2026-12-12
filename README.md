@@ -60,6 +60,10 @@ npm test
 
 ZAVIO serves its own app: Today, Tasks, Reminders, Chat (with push-to-talk) and Pause / Resume / Emergency stop. It works in any browser and installs on a phone like a normal app. It listens on localhost only. Send `/pair` in Telegram to get a one-time code, then open http://localhost:8788. For your phone, use Tailscale (a private network, nothing exposed to the internet): [docs/WEB_APP.md](docs/WEB_APP.md).
 
+## Stats: YouTube, app downloads, your own apps
+
+Every morning ZAVIO fetches your YouTube analytics, Google Play and App Store downloads and ratings, and numbers from your own apps (any JSON link). They appear in the morning agenda, in the weekly report, through `/stats`, and in the app's Stats tab. You also get a message when you pass a milestone or have an unusually big or quiet day. Access is read-only and no AI is involved. Setup: [docs/STATS.md](docs/STATS.md).
+
 ## Voice control
 
 Hold the mic in Telegram or send a Discord voice message: "add task bluemantle, fix login due friday 5 pm". Speech is turned into text **on your own server** (whisper.cpp; Malayalam/mixed speech translated to English), handled exactly like typing, and answered with text plus an optional spoken reply (Piper). Setup and phrases: [docs/VOICE.md](docs/VOICE.md).

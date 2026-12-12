@@ -75,10 +75,10 @@ export async function testApp(overrides: Record<string, string> = {}, start = ne
   TELEGRAM_ALLOWED_USER_IDS: OWNER_TG,
   DISCORD_ALLOWED_USER_IDS: OWNER_DC,
   ...overrides,
-}), voice?: VoiceEngine) {
+}), voice?: VoiceEngine, fetch?: typeof globalThis.fetch) {
   const clock = new FakeClock(start);
   const restarts: number[] = [];
-  const app = await createApp({ config, logger: silentLogger, clock, listen: false, connectBots: false, startWorker: false, onRestart: () => restarts.push(1), ...(voice ? { voice } : {}) });
+  const app = await createApp({ config, logger: silentLogger, clock, listen: false, connectBots: false, startWorker: false, onRestart: () => restarts.push(1), ...(voice ? { voice } : {}), ...(fetch ? { fetch } : {}) });
   const tg = new FakeChannel('telegram');
   const dc = new FakeChannel('discord');
   app.notifier.register(tg);

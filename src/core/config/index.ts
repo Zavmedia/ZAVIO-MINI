@@ -22,6 +22,21 @@ export const isTailscaleIp = (h: string) => {
   return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127 && Number(m[2]) <= 255 && Number(m[3]) <= 255;
 };
 
+/** Comma-separated words ("a, b") → string[]. */
+const list = z
+  .string()
+  .optional()
+  .transform((v) => (v ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0));
+
+function isSafeStatsUrl(u: string): boolean {
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback(url.hostname.replace(/^\[|\]$/g, '')));
+  } catch {
+    return false;
+  }
+}
+
 const bool = (def: boolean) =>
   z
     .enum(['true', 'false', '1', '0', 'yes', 'no'])
@@ -95,6 +110,40 @@ export const envSchema = z
     PIPER_MODEL: optionalSecret,
     VOICE_REPLIES: bool(true),
 
+    // Stats reports (docs/STATS.md). Each source is on when its settings are filled in.
+    STATS_COLLECT_TIME: hhmm.transform((v) => v ?? '07:30'),
+    YOUTUBE_CLIENT_ID: optionalSecret,
+    YOUTUBE_CLIENT_SECRET: optionalSecret,
+    YOUTUBE_REFRESH_TOKEN: optionalSecret,
+    GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: optionalSecret,
+    GOOGLE_PLAY_BUCKET: optionalSecret,
+    GOOGLE_PLAY_PACKAGES: list,
+    APPSTORE_ISSUER_ID: optionalSecret,
+    APPSTORE_KEY_ID: optionalSecret,
+    APPSTORE_PRIVATE_KEY_FILE: optionalSecret,
+    APPSTORE_VENDOR_NUMBER: optionalSecret,
+    APPSTORE_APP_IDS: list.refine((ids) => ids.every((id) => /^\d{5,15}$/.test(id)), { message: 'must be numeric Apple app IDs' }),
+    APPSTORE_COUNTRY: z.string().regex(/^[a-z]{2}$/i).default('in'),
+    /** Name=https://url pairs, comma-separated: "Bluemantle=https://bluemantle.app/stats.json" */
+    CUSTOM_STATS: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const out: Array<{ name: string; url: string }> = [];
+        for (const part of (v ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
+          const i = part.indexOf('=');
+          const name = i > 0 ? part.slice(0, i).trim() : '';
+          const url = i > 0 ? part.slice(i + 1).trim() : '';
+          if (!/^[\w .&-]{1,40}$/.test(name) || !isSafeStatsUrl(url)) {
+            ctx.addIssue({ code: 'custom', message: 'each entry must be Name=https://… (http only for localhost)' });
+            continue;
+          }
+          out.push({ name, url });
+        }
+        return out;
+      }),
+    CUSTOM_STATS_TOKEN: optionalSecret,
+
     NOTIFY_PRIMARY: z.enum(['telegram', 'discord']).default('telegram'),
     WORKER_POLL_MS: z.coerce.number().int().min(250).max(60000).default(2000),
     MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(16).default(2),
@@ -131,6 +180,21 @@ export const envSchema = z
         message: 'health server must bind to localhost',
       });
     }
+    // A half-configured stats source is a mistake, not "off": say which setting is missing.
+    const groups: Array<[string, Array<keyof typeof env>]> = [
+      ['YouTube', ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET', 'YOUTUBE_REFRESH_TOKEN']],
+      ['Google Play', ['GOOGLE_PLAY_SERVICE_ACCOUNT_FILE', 'GOOGLE_PLAY_BUCKET', 'GOOGLE_PLAY_PACKAGES']],
+      ['App Store', ['APPSTORE_ISSUER_ID', 'APPSTORE_KEY_ID', 'APPSTORE_PRIVATE_KEY_FILE', 'APPSTORE_VENDOR_NUMBER']],
+    ];
+    const isSet = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== undefined);
+    for (const [name, keys] of groups) {
+      const set = keys.filter((k) => isSet(env[k]));
+      if (set.length > 0 && set.length < keys.length) {
+        for (const k of keys.filter((k) => !isSet(env[k]))) {
+          ctx.addIssue({ code: 'custom', path: [k], message: `required for ${name} stats (or clear the other ${name} settings)` });
+        }
+      }
+    }
     if ((env.QUIET_HOURS_START === undefined) !== (env.QUIET_HOURS_END === undefined)) {
       ctx.addIssue({
         code: 'custom',
@@ -165,7 +229,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
 /** Every configured secret value, used by the log/message scrubber. */
 export function secretValues(cfg: AppConfig): string[] {
-  return [cfg.GEMINI_API_KEY, cfg.TELEGRAM_BOT_TOKEN, cfg.DISCORD_BOT_TOKEN].filter(
+  return [
+    cfg.GEMINI_API_KEY, cfg.TELEGRAM_BOT_TOKEN, cfg.DISCORD_BOT_TOKEN,
+    cfg.YOUTUBE_CLIENT_SECRET, cfg.YOUTUBE_REFRESH_TOKEN, cfg.CUSTOM_STATS_TOKEN,
+    // A custom stats URL may carry a key in its query string.
+    ...cfg.CUSTOM_STATS.map((c) => c.url).filter((u) => u.includes('?')),
+  ].filter(
     (v): v is string => typeof v === 'string' && v.length >= 8,
   );
 }

@@ -5,7 +5,7 @@ import type { VoiceEngine } from '../voice/voice.js';
 import type { Authorizer } from '../core/auth/authorizer.js';
 import type { DeviceService } from '../web/devices.js';
 import type { AuditLog } from '../core/audit/audit.js';
-import { type ExecutionGate, InvalidTransitionError } from '../core/emergency-stop/execution-gate.js';
+import { type ExecutionGate, InvalidTransitionError, ExecutionBlockedError } from '../core/emergency-stop/execution-gate.js';
 import type { HealthRegistry } from '../observability/health.js';
 import type { JobQueue } from '../scheduler/worker.js';
 import type { Notifier } from '../notify/notifier.js';
@@ -20,6 +20,7 @@ import { type Clock, fmtLocal, fmtRelative } from '../core/time.js';
 import type { TaskService } from '../tasks/service.js';
 import { TaskError } from '../tasks/service.js';
 import type { ReportService } from '../tasks/reports.js';
+import type { StatsService } from '../stats/service.js';
 import { taskCommands, taskCallback, type TaskCommandDeps } from '../tasks/commands.js';
 
 export interface RouterDeps {
@@ -32,6 +33,8 @@ export interface RouterDeps {
   reminders: ReminderService;
   tasks: TaskService;
   reports: ReportService;
+  /** YouTube / app store / own-app numbers; absent = /stats says nothing is connected. */
+  stats?: StatsService;
   clock: Clock;
   logger: Logger;
   timezone: string;
@@ -257,6 +260,25 @@ export class CommandRouter {
         usage: '/remind tomorrow 10am call the client',
         section: 'Reminders',
         run: async ({ args, actor }) => this.createReminder(args, actor),
+      },
+      stats: {
+        summary: 'YouTube, app downloads and your apps\' numbers',
+        usage: '/stats · /stats week · /stats refresh',
+        section: 'General',
+        run: async ({ args }) => {
+          if (!d.stats) return text('📈 Stats are not available.');
+          const a = args.trim().toLowerCase();
+          if (/^(refresh|update|now)$/.test(a)) {
+            if (!d.stats.enabled) return text(await d.stats.text());
+            try {
+              await d.stats.refreshNow();
+            } catch (err) {
+              if (err instanceof ExecutionBlockedError) return text(`⏸ ZAVIO is ${err.mode}, so it is not contacting outside services. ${err.mode === 'paused' ? 'Send /resume first.' : 'Send /recover first.'}`);
+              throw err;
+            }
+          }
+          return text(await d.stats.text(/^(week|weekly|7d)$/.test(a) ? 'week' : 'day'));
+        },
       },
       pair: {
         summary: 'Pair the web / phone app (one-time code)',

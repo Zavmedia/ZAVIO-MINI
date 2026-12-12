@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import type { StatsService } from '../stats/service.js';
 import type { CommandRouter } from '../bot/router.js';
 import type { OutgoingMessage } from '../bot/types.js';
 import type { ExecutionGate } from '../core/emergency-stop/execution-gate.js';
@@ -21,6 +22,7 @@ export interface WebDeps {
   health: HealthRegistry;
   tasks: TaskService;
   reminders: ReminderService;
+  stats?: StatsService;
   voice?: VoiceEngine;
   clock: Clock;
   logger: Logger;
@@ -199,6 +201,19 @@ export function buildWebServer(d: WebDeps): FastifyInstance {
     const id = who(req);
     const r = await d.router.handleVoice({ platform: 'web', userId: id, chatId: id, sizeBytes: body.length, download: async () => body });
     return { reply: toJson(r) };
+  });
+
+  app.get('/api/stats', async () => {
+    if (!d.stats?.enabled) return { enabled: false, groups: [], week: [], problems: [] };
+    const last = d.stats.lastRun;
+    return {
+      enabled: true,
+      sources: d.stats.sources,
+      updatedAt: last?.at ?? null,
+      groups: await d.stats.groups('day'),
+      week: await d.stats.groups('week'),
+      problems: last?.results.filter((r) => !r.ok).map((r) => r.error) ?? [],
+    };
   });
 
   app.post('/api/unpair', async (req) => {

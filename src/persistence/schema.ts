@@ -103,6 +103,25 @@ export interface Database {
   task_dependencies: TaskDependenciesTable;
   project_notes: ProjectNotesTable;
   devices: DevicesTable;
+  stat_samples: StatSamplesTable;
+  stat_alerts: StatAlertsTable;
+}
+
+export interface StatSamplesTable {
+  id: Generated<number>;
+  source: string;
+  subject: string;
+  metric: string;
+  kind: 'total' | 'daily';
+  day: string;
+  value: number;
+  fetched_at: IsoTime;
+}
+export type StatSampleRow = Selectable<StatSamplesTable>;
+
+export interface StatAlertsTable {
+  key: string;
+  created_at: IsoTime;
 }
 
 export interface DevicesTable {

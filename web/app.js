@@ -24,6 +24,7 @@ const ICONS = {
   next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   repeat: '<path d="M17 3.5l3 3-3 3"/><path d="M4 11v-1.5a3 3 0 0 1 3-3h13"/><path d="M7 20.5l-3-3 3-3"/><path d="M20 13v1.5a3 3 0 0 1-3 3H4"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  chart: '<path d="M4 19.5h16"/><path d="M7 16v-4M12 16V7M17 16v-6.5"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -106,6 +107,7 @@ async function refresh() {
     S.data = await api('/api/state');
     localStorage.setItem(CACHE_KEY, JSON.stringify(S.data));
     render();
+    if (S.tab === 'stats') loadStats();
   } catch (e) {
     if (!(e instanceof Unpaired)) {
       render();
@@ -118,10 +120,11 @@ let retryTimer;
 // ---------- actions (everything goes through the same rules as chat) ----------
 const strip = (t) => t.replace(/^[\p{Extended_Pictographic}️\s]+/u, '');
 
-async function send(text, { fromChat = false } = {}) {
+async function send(text, { fromChat = false, quiet = false } = {}) {
   try {
     const { reply } = await api('/api/chat', { method: 'POST', body: { text } });
-    handleReply(reply, fromChat);
+    // quiet: the caller shows the result itself; only surface replies that are not the normal answer.
+    if (!(quiet && /^\W*📈/u.test(reply.text ?? ''))) handleReply(reply, fromChat);
   } catch (e) {
     if (!(e instanceof Unpaired)) fromChat ? pushChat('bot', e.message) : toast(e.message);
   }
@@ -419,6 +422,64 @@ function viewReminders(d) {
   return v;
 }
 
+// ---------- stats ----------
+async function loadStats() {
+  try {
+    S.stats = await api('/api/stats');
+  } catch (e) {
+    if (e instanceof Unpaired) return;
+    S.statsError = e.message;
+  }
+  if (S.tab === 'stats') render();
+}
+
+async function refreshStats(btn) {
+  btn.disabled = true;
+  btn.dataset.busy = 'true';
+  await send('/stats refresh', { quiet: true });
+  await loadStats();
+}
+
+function statRow(l) {
+  const change = l.change
+    ? h('span', { class: 'stat-change', 'data-dir': l.up === undefined ? 'flat' : l.up ? 'up' : 'down' }, l.change)
+    : null;
+  return h('li', { class: 'row stat' },
+    h('div', { class: 'grow' }, h('div', { class: 'row-title' }, l.label), l.note ? h('div', { class: 'row-meta' }, l.note) : null),
+    h('div', { class: 'stat-num' }, h('div', { class: 'stat-value' }, l.value), change));
+}
+
+function viewStats() {
+  const v = h('div', { class: 'view' });
+  const st = S.stats;
+  if (!st) {
+    v.append(h('div', { class: 'section' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
+    return v;
+  }
+  if (!st.enabled) {
+    v.append(h('div', { class: 'empty', style: 'margin-top:16px' },
+      h('strong', {}, 'No sources connected yet.'),
+      'Connect YouTube, Google Play, the App Store or your own apps on the server (docs/STATS.md). Numbers then arrive every morning.'));
+    return v;
+  }
+  const week = S.statsView === 'week';
+  v.append(h('div', { class: 'chips', role: 'toolbar', 'aria-label': 'Period' },
+    h('button', { class: 'chip', 'aria-pressed': String(!week), onclick: () => { S.statsView = 'day'; render(); } }, 'Latest day'),
+    h('button', { class: 'chip', 'aria-pressed': String(week), onclick: () => { S.statsView = 'week'; render(); } }, 'Last 7 days')));
+  if (st.updatedAt) v.append(h('p', { class: 'today-date' }, `Updated ${new Date(st.updatedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`));
+  for (const p of st.problems) v.append(h('div', { class: 'banner', 'data-kind': 'offline' }, h('span', { class: 'grow' }, `Not updated: ${p}`)));
+  const groups = week ? st.week : st.groups;
+  if (!groups.length) {
+    v.append(h('div', { class: 'empty' }, h('strong', {}, 'No numbers yet.'), 'Tap the refresh button to fetch them now.'));
+    return v;
+  }
+  for (const g of groups) {
+    const title = g.sourceLabel === g.subject ? g.subject : `${g.sourceLabel} · ${g.subject}`;
+    v.append(section(title, null, h('ul', { class: 'list' }, g.lines.map(statRow))));
+  }
+  return v;
+}
+
 // ---------- chat (one instance; lives in the Chat tab on phones, docked on desktop) ----------
 const chat = (() => {
   const log = h('div', { class: 'chat-log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' });
@@ -516,6 +577,7 @@ const TABS = [
   { id: 'today', label: 'Today', icon: 'today' },
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'reminders', label: 'Reminders', icon: 'bell' },
+  { id: 'stats', label: 'Stats', icon: 'chart' },
   { id: 'chat', label: 'Chat', icon: 'chat' },
 ];
 
@@ -540,6 +602,7 @@ function render() {
   const header = h('header', { class: 'header' },
     h('h1', {}, title),
     add ? h('button', { class: 'icon-btn', 'aria-label': add === 'task' ? 'New task' : 'New reminder', onclick: () => addSheet(add) }, icon('plus')) : null,
+    tab === 'stats' && S.stats?.enabled ? h('button', { class: 'icon-btn', 'aria-label': 'Fetch the latest numbers now', onclick: (e) => refreshStats(e.currentTarget) }, icon('refresh')) : null,
     h('button', { class: 'mode', 'data-mode': d?.mode ?? 'unknown', 'data-offline': String(S.offline), 'aria-label': `Status: ${modeLabel}. Open controls`, onclick: controlSheet },
       h('span', { class: 'dot', 'aria-hidden': 'true' }), modeLabel));
 
@@ -555,7 +618,7 @@ function render() {
   } else if (!d) {
     main.replaceChildren(h('div', { class: 'view' }, h('div', { class: 'section' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   } else {
-    main.replaceChildren(tab === 'tasks' ? viewTasks(d) : tab === 'reminders' ? viewReminders(d) : viewToday(d));
+    main.replaceChildren(tab === 'tasks' ? viewTasks(d) : tab === 'reminders' ? viewReminders(d) : tab === 'stats' ? viewStats() : viewToday(d));
   }
   main.scrollTop = scroll;
 
@@ -613,7 +676,7 @@ function renderPair() {
 }
 
 // ---------- boot ----------
-addEventListener('hashchange', () => { S.tab = location.hash.slice(1) || 'today'; render(); });
+addEventListener('hashchange', () => { S.tab = location.hash.slice(1) || 'today'; render(); if (S.tab === 'stats') loadStats(); });
 desktop.addEventListener('change', () => S.token && render());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);

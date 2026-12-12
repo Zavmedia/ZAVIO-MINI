@@ -4,6 +4,7 @@ import * as m0001 from './migrations/0001_core.js';
 import * as m0002 from './migrations/0002_reminders.js';
 import * as m0003 from './migrations/0003_projects.js';
 import * as m0004 from './migrations/0004_devices.js';
+import * as m0005 from './migrations/0005_stats.js';
 
 /**
  * Migrations are registered statically (not discovered from disk) so they work
@@ -15,6 +16,7 @@ const MIGRATIONS: Record<string, Migration> = {
   '0002_reminders': m0002,
   '0003_projects': m0003,
   '0004_devices': m0004,
+  '0005_stats': m0005,
 };
 
 class StaticProvider implements MigrationProvider {

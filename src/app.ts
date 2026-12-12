@@ -23,6 +23,8 @@ import { CommandRouter } from './bot/router.js';
 import { TaskService, TASK_DUE_JOB } from './tasks/service.js';
 import { ReportService, REPORT_JOB } from './tasks/reports.js';
 import { LocalVoiceEngine, type VoiceEngine } from './voice/voice.js';
+import { StatsService, STATS_JOB } from './stats/service.js';
+import { youtubeConnector, playConnector, appStoreConnector, customConnector, type Connector, type Fetch } from './stats/sources.js';
 import { TelegramChannel } from './integrations/telegram/telegram.js';
 import { DiscordChannel } from './integrations/discord/discord.js';
 
@@ -54,6 +56,7 @@ export interface App {
   reminders: ReminderService;
   tasks: TaskService;
   reports: ReportService;
+  stats: StatsService;
   router: CommandRouter;
   devices: DeviceService;
   /** Web / phone app server (absent when WEB_ENABLED=false). */
@@ -77,6 +80,8 @@ export interface CreateAppOptions {
   onRestart?: () => void;
   /** Replace the local speech engine (tests). */
   voice?: VoiceEngine;
+  /** Replace HTTP for stats sources (tests). */
+  fetch?: Fetch;
 }
 
 export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
@@ -132,6 +137,14 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   queue.register(TASK_DUE_JOB, tasks.dueJobHandler());
   const reports = new ReportService(dbh.db, tasks, reminders, queue, notifier, clock, config.APP_TIMEZONE, quietHours);
   queue.register(REPORT_JOB, reports.jobHandler());
+  const stats = new StatsService(dbh.db, queue, notifier, gate, clock, logger, {
+    timezone: config.APP_TIMEZONE,
+    collectTime: config.STATS_COLLECT_TIME,
+    connectors: statsConnectors(config),
+    ...(opts.fetch ? { fetch: opts.fetch } : {}),
+  });
+  queue.register(STATS_JOB, stats.jobHandler());
+  reports.addSection((type) => stats.reportSection(type));
 
   const health = new HealthRegistry(gate, VERSION);
   health.register('database', databaseCheck(dbh.db));
@@ -143,6 +156,11 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     if (opts.startWorker === false) return { status: 'disabled', detail: 'worker not started' };
     const age = hb.lastTickAt ? clock.now().getTime() - new Date(hb.lastTickAt).getTime() : Infinity;
     return { status: age < hb.pollMs * 5 + 5000 ? 'ok' : 'down', data: { lastTickAt: hb.lastTickAt, running: hb.running } };
+  });
+  health.register('stats', () => {
+    if (!stats.enabled) return { status: 'disabled', detail: 'no stats sources configured' };
+    const bad = stats.lastRun?.results.filter((r) => !r.ok) ?? [];
+    return bad.length ? { status: 'degraded', detail: bad.map((r) => r.error).join('; ') } : { status: 'ok', detail: stats.sources.join(', ') };
   });
   health.register('ai', () => ({ status: 'disabled', detail: 'optional; core engine does not need it (Milestone 9)' }));
 
@@ -173,7 +191,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
   const devices = new DeviceService(dbh.db, auth, audit, clock);
   const webUrl = config.WEB_PUBLIC_URL ?? `http://${config.WEB_HOST === '::1' ? '[::1]' : config.WEB_HOST}:${config.WEB_PORT}`;
   const router = new CommandRouter({
-    auth, audit, gate, health, queue, notifier, reminders, tasks, reports, clock, logger,
+    auth, audit, gate, health, queue, notifier, reminders, tasks, reports, stats, clock, logger,
     timezone: config.APP_TIMEZONE,
     version: VERSION,
     voice,
@@ -217,13 +235,13 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
 
   const server = buildHealthServer(health);
   const web = config.WEB_ENABLED
-    ? buildWebServer({ router, devices, gate, health, tasks, reminders, clock, logger, version: VERSION, ...(voice ? { voice } : {}) })
+    ? buildWebServer({ router, devices, gate, health, tasks, reminders, stats, clock, logger, version: VERSION, ...(voice ? { voice } : {}) })
     : undefined;
   health.register('web', () => (web ? { status: 'ok', detail: webUrl } : { status: 'disabled', detail: 'WEB_ENABLED=false' }));
   let stopped = false;
 
   app = {
-    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, tasks, reports, router, devices,
+    config, logger, scrubber, dbh, audit, gate, health, server, queue, notifier, reminders, tasks, reports, stats, router, devices,
     ...(web ? { web } : {}),
     ...(telegram ? { telegram } : {}),
     ...(discord ? { discord } : {}),
@@ -234,6 +252,7 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
       await auth.syncToDatabase(dbh.db, config.APP_TIMEZONE);
       await devices.init();
       await reports.ensureScheduled();
+      await stats.ensureScheduled();
       await audit.record({
         actorType: 'system',
         action: 'service.start',
@@ -284,4 +303,23 @@ export async function createApp(opts: CreateAppOptions = {}): Promise<App> {
     },
   };
   return app;
+}
+
+/** The stats sources whose settings are filled in (config validation already rejects half-filled ones). */
+function statsConnectors(c: AppConfig): Connector[] {
+  const out: Connector[] = [];
+  if (c.YOUTUBE_CLIENT_ID && c.YOUTUBE_CLIENT_SECRET && c.YOUTUBE_REFRESH_TOKEN) {
+    out.push(youtubeConnector({ clientId: c.YOUTUBE_CLIENT_ID, clientSecret: c.YOUTUBE_CLIENT_SECRET, refreshToken: c.YOUTUBE_REFRESH_TOKEN }));
+  }
+  if (c.GOOGLE_PLAY_SERVICE_ACCOUNT_FILE && c.GOOGLE_PLAY_BUCKET && c.GOOGLE_PLAY_PACKAGES.length) {
+    out.push(playConnector({ serviceAccountFile: c.GOOGLE_PLAY_SERVICE_ACCOUNT_FILE, bucket: c.GOOGLE_PLAY_BUCKET, packages: c.GOOGLE_PLAY_PACKAGES }));
+  }
+  if (c.APPSTORE_ISSUER_ID && c.APPSTORE_KEY_ID && c.APPSTORE_PRIVATE_KEY_FILE && c.APPSTORE_VENDOR_NUMBER) {
+    out.push(appStoreConnector({
+      issuerId: c.APPSTORE_ISSUER_ID, keyId: c.APPSTORE_KEY_ID, privateKeyFile: c.APPSTORE_PRIVATE_KEY_FILE,
+      vendorNumber: c.APPSTORE_VENDOR_NUMBER, appIds: c.APPSTORE_APP_IDS, country: c.APPSTORE_COUNTRY.toLowerCase(),
+    }));
+  }
+  if (c.CUSTOM_STATS.length) out.push(customConnector(c.CUSTOM_STATS, c.CUSTOM_STATS_TOKEN));
+  return out;
 }

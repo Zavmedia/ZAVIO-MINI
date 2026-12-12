@@ -53,6 +53,11 @@ export function toComponents(msg: OutgoingMessage): ActionRowBuilder<ButtonBuild
 const TAKES_TEXT = new Set(['remind', 'reminder', 'logs', 'kill', 'task', 'tasks', 'project', 'report']);
 const NEEDS_TEXT = new Set(['remind', 'task', 'project']);
 
+/** Which messages the bot reads: DMs, @mentions, and everything in the private control channel. Other server chatter is ignored. */
+export function listensTo(m: { isDm: boolean; mentioned: boolean; channelId: string; controlChannelId?: string | undefined }): boolean {
+  return m.isDm || m.mentioned || (!!m.controlChannelId && m.channelId === m.controlChannelId);
+}
+
 export function buildSlashCommands(menu: Array<{ name: string; description: string }>) {
   return menu.map((c) => {
     const b = new SlashCommandBuilder().setName(c.name).setDescription(c.description.slice(0, 100) || c.name);
@@ -88,7 +93,12 @@ export class DiscordChannel implements NotifyChannel {
 
   constructor(private readonly o: DiscordOptions) {
     this.client = new Client({
-      intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages],
+      // Reading plain (un-mentioned) messages in the control channel needs the
+      // privileged Message Content intent, so ask for it only when that channel is set.
+      intents: [
+        GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages,
+        ...(o.controlChannelId ? [GatewayIntentBits.MessageContent] : []),
+      ],
       partials: [Partials.Channel],
     });
     this.install();
@@ -163,7 +173,7 @@ export class DiscordChannel implements NotifyChannel {
     const isDm = m.channel.type === ChannelType.DM;
     const me = this.client.user;
     const mentioned = !!me && m.mentions.users.has(me.id);
-    if (!isDm && !mentioned) return; // never respond to general server chatter
+    if (!listensTo({ isDm, mentioned, channelId: m.channelId, controlChannelId: this.o.controlChannelId })) return;
     if (!this.o.auth.isAllowedDiscordLocation(m.guildId, m.channelId)) return;
     const audio = m.attachments.find((a) => a.contentType?.startsWith('audio/'));
     if (audio) {

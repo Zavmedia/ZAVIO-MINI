@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSlashCommands, toComponents } from '../src/integrations/discord/discord.js';
+import { buildSlashCommands, toComponents, listensTo } from '../src/integrations/discord/discord.js';
 import { Authorizer } from '../src/core/auth/authorizer.js';
 import { splitText } from '../src/bot/types.js';
 
@@ -33,6 +33,15 @@ describe('Discord adapter helpers', () => {
     const json = rows[0]!.toJSON();
     expect(json.components).toHaveLength(2);
     expect(json.components[0]).toMatchObject({ custom_id: 'ctl:kill:ab', style: 4 });
+  });
+
+  it('reads DMs, mentions and the whole control channel, but ignores other server chatter', () => {
+    const base = { isDm: false, mentioned: false, channelId: '555', controlChannelId: '555' };
+    expect(listensTo(base)).toBe(true); // plain message in #zavio
+    expect(listensTo({ ...base, channelId: '666' })).toBe(false); // other channel, no mention
+    expect(listensTo({ ...base, channelId: '666', mentioned: true })).toBe(true);
+    expect(listensTo({ ...base, channelId: 'dm', isDm: true })).toBe(true);
+    expect(listensTo({ isDm: false, mentioned: false, channelId: '555' })).toBe(false); // no control channel set
   });
 
   it('enforces guild/channel allowlists but always allows DMs from owners', () => {
